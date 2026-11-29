@@ -12,6 +12,7 @@ import polars as pl
 from loguru import logger
 
 from api.dia_log_client.models import (
+    DirectionEnum,
     MeasureTypeEnum,
     PostApiRegulationsAddBodyCategory,
     PostApiRegulationsAddBodySubject,
@@ -102,6 +103,16 @@ UNEXPRESSED_QUALIFIER = (
     r"(?i)\bsens\s+(?:NS|SN|EO|OE|nord|sud|est|ouest)\b|\bentre\s+n\s*°|\bdu\s+n\s*°\s*\d"
 )
 
+# No column ties a one-way street to an act (layer read on 2026-11-29): they all go to one
+# metropolitan regulation.
+ONE_WAY_KEY = "SENS_UNIQUE"
+# Relative to the trace, where DiaLog's A is the first point.
+ONE_WAY_DIRECTIONS = {
+    "Conforme": DirectionEnum.A_TO_B.value,
+    "Inverse": DirectionEnum.B_TO_A.value,
+}
+BOTH_WAYS = "Double"
+
 DIMENSION_COLUMNS = {
     "limitationtonnage": "T",
     "limitationhauteur": "H",
@@ -118,6 +129,11 @@ class DataSourceIntegration(BaseDataSourceIntegration):
     # Makes "30 km/h across the metropolitan area" a single act.
     group_locations_by_measure = True
     max_locations_per_regulation = MAX_LOCATIONS_PER_REGULATION
+
+    disabled_rules = {
+        "ONE_DIRECTION": "one-way streets go out as oneWay with the direction of their trace, "
+        "read from senscirculation"
+    }
 
     perimeter: Perimeter | None = None
     # None when they could not be read: no number is held back.
@@ -328,21 +344,44 @@ def explode_into_measures(df: pl.DataFrame) -> pl.DataFrame:
         pl.any_horizontal(pl.col(column).is_not_null() for column in DIMENSION_COLUMNS)
     ).with_columns(pl.lit("dimensions").alias("_measure_kind"))
 
-    total = speeds.height + dimensions.height + ztl.height
+    one_way = explode_one_way_streets(df)
+
+    total = speeds.height + dimensions.height + ztl.height + one_way.height
     logger.info(
         f"Exploded {df.height} segments into {total} measures "
-        f"({speeds.height} speed, {dimensions.height} dimension, {ztl.height} ZTL); "
+        f"({speeds.height} speed, {dimensions.height} dimension, {ztl.height} ZTL, "
+        f"{one_way.height} one-way); "
         f"{df.select(pl.col('limitationvitesse').is_null().sum()).item()} segments carry "
         "no speed"
     )
-    return pl.concat([speeds, dimensions, ztl], how="vertical")
+    return pl.concat([speeds, dimensions, ztl, one_way], how="vertical")
+
+
+def explode_one_way_streets(df: pl.DataFrame) -> pl.DataFrame:
+    """One `one_way` measure per segment the source marks one way.
+
+    Detached from the order number: the text cites the speed zone's order, not the street's
+    direction. An unknown value is dropped and counted, not guessed.
+    """
+    sens = pl.col("senscirculation")
+    unknown = df.filter(sens.is_not_null() & ~sens.is_in([BOTH_WAYS, *ONE_WAY_DIRECTIONS]))
+    if unknown.height:
+        logger.warning(
+            f"Ignoring the direction of {unknown.height} segments with an unknown "
+            f"senscirculation: {sorted(unknown['senscirculation'].unique().to_list())}"
+        )
+    return df.filter(sens.is_in(list(ONE_WAY_DIRECTIONS)).fill_null(False)).with_columns(
+        pl.lit("one_way").alias("_measure_kind"),
+        pl.lit(None, dtype=pl.String).alias("order_number"),
+        pl.lit(None, dtype=pl.String).alias("order_key"),
+    )
 
 
 def compute_measure_fields(df: pl.DataFrame) -> pl.DataFrame:
     """Measure type, speed, and the key that collapses identical measures into one.
 
-    Dimension limits are `noEntry`. Inside a ZTL, 5 km/h is the zone's speed, not a
-    pedestrian area: the ZTL already bans entry.
+    Dimension limits are `noEntry`, a one-way street `oneWay`. Inside a ZTL, 5 km/h is the
+    zone's speed, not a pedestrian area: the ZTL already bans entry.
     """
     is_ztl = pl.col("_measure_kind") == "ztl"
     is_pedestrian_area = (
@@ -351,17 +390,22 @@ def compute_measure_fields(df: pl.DataFrame) -> pl.DataFrame:
         & ~pl.col("ztl").fill_null(False)
     )
     is_speed_limit = (pl.col("_measure_kind") == "speed") & ~is_pedestrian_area
+    is_one_way = pl.col("_measure_kind") == "one_way"
 
     return df.with_columns(
         pl.when(is_speed_limit)
         .then(pl.lit(MeasureTypeEnum.SPEEDLIMITATION.value))
+        .when(is_one_way)
+        .then(pl.lit(MeasureTypeEnum.ONEWAY.value))
         .otherwise(pl.lit(MeasureTypeEnum.NOENTRY.value))
         .alias("measure_type_"),
         pl.when(is_speed_limit)
         .then(pl.col("limitationvitesse").cast(pl.Int64))
         .otherwise(None)
         .alias("measure_max_speed"),
-        pl.when(is_ztl)
+        pl.when(is_one_way)
+        .then(pl.lit(ONE_WAY_KEY))
+        .when(is_ztl)
         .then(pl.lit("ZTL"))
         .when(is_speed_limit)
         .then(pl.format("V{}", pl.col("limitationvitesse")))
@@ -447,14 +491,17 @@ def compute_period_fields(df: pl.DataFrame) -> pl.DataFrame:
 def compute_location_fields(df: pl.DataFrame) -> pl.DataFrame:
     """Location of each measure, as a raw GeoJSON LineString.
 
-    `rawGeoJSON` carries no direction: harmless for a speed limit, blocking the day a
-    one-way ban has to be expressed.
+    Only a one-way street carries a direction; the other measures leave it unset.
     """
     n_null_geometry = df.select(pl.col("geometry").is_null().sum()).item()
     if n_null_geometry:
         logger.warning(f"Dropping {n_null_geometry}/{df.height} measures without geometry")
     df = df.filter(pl.col("geometry").is_not_null())
     return df.with_columns(
+        pl.when(pl.col("_measure_kind") == "one_way")
+        .then(pl.col("senscirculation").replace_strict(ONE_WAY_DIRECTIONS, default=None))
+        .otherwise(None)
+        .alias("location_direction"),
         pl.lit(RoadTypeEnum.RAWGEOJSON.value).alias("location_road_type"),
         truncate(
             pl.concat_str(
@@ -566,6 +613,8 @@ def regulation_title() -> pl.Expr:
         )
         .when(pl.col("measure_group_key") == pl.lit("AIRE_PIETONNE"))
         .then(pl.lit("Aire piétonne – Métropole de Lyon"))
+        .when(pl.col("measure_group_key") == pl.lit(ONE_WAY_KEY))
+        .then(pl.lit("Sens uniques – Métropole de Lyon"))
         .when(pl.col("measure_group_key") == pl.lit("ZTL"))
         .then(pl.lit("Zone à trafic limité, sauf desserte locale – Métropole de Lyon"))
         .when(pl.col("measure_group_key").str.ends_with(PUBLIC_SERVICE_EXEMPTION_KEY))
@@ -655,15 +704,122 @@ def _chain_geometries(geometries: list[str]) -> list[str]:
     ]
 
 
+def chain_one_way_segments(segments: list[tuple[list, str]]) -> list[tuple[list, str]]:
+    """`chain_segments` for `(coordinates, direction)` pairs, keeping the direction true.
+
+    Each segment is first drawn the way traffic flows, and a join only follows it: `AB`
+    then `BC`, never two segments that both arrive at `B`. A chain of `B_TO_A` segments
+    only is drawn back, so a lone segment leaves as the source drew it.
+    """
+    forward = DirectionEnum.A_TO_B.value
+    backward = DirectionEnum.B_TO_A.value
+    alive = {
+        index: (list(coordinates) if direction == forward else list(coordinates)[::-1], {direction})
+        for index, (coordinates, direction) in enumerate(segments)
+    }
+    ends: dict[tuple, set[int]] = {}
+    for index, (trace, _) in alive.items():
+        for end in (tuple(trace[0]), tuple(trace[-1])):
+            ends.setdefault(end, set()).add(index)
+
+    changed = True
+    while changed:
+        changed = False
+        for point, indexes in list(ends.items()):
+            indexes = {index for index in indexes if index in alive}
+            ends[point] = indexes
+            if len(indexes) != 2:
+                continue
+
+            first, second = sorted(indexes)
+            if tuple(alive[first][0][0]) == point:
+                first, second = second, first
+            (head, head_directions), (tail, tail_directions) = alive[first], alive[second]
+            if tuple(head[-1]) != point or tuple(tail[0]) != point:
+                continue
+
+            merged = head + tail[1:]
+            del alive[second]
+            alive[first] = (merged, head_directions | tail_directions)
+            for end in (tuple(merged[0]), tuple(merged[-1])):
+                ends.setdefault(end, set()).discard(second)
+                ends[end].add(first)
+            ends[point] = set()
+            changed = True
+
+    return [
+        (trace[::-1], backward) if directions == {backward} else (trace, forward)
+        for trace, directions in alive.values()
+    ]
+
+
+def _chain_one_way_traces(traces: list[dict]) -> list[dict]:
+    """`chain_one_way_segments`, on the serialized rows. Anything not a LineString passes."""
+    parsed = [json.loads(trace["location_geometry"]) for trace in traces]
+    if any(geometry.get("type") != "LineString" for geometry in parsed):
+        return list(traces)
+    chained = chain_one_way_segments(
+        [
+            (geometry["coordinates"], trace["location_direction"])
+            for geometry, trace in zip(parsed, traces, strict=True)
+        ]
+    )
+    return [
+        {
+            "location_geometry": json.dumps({"type": "LineString", "coordinates": coordinates}),
+            "location_direction": direction,
+        }
+        for coordinates, direction in chained
+    ]
+
+
 MERGE_KEY = ["regulation_identifier", "measure_group_key", "location_label"]
+
+
+def is_one_way() -> pl.Expr:
+    return pl.col("measure_type_") == pl.lit(MeasureTypeEnum.ONEWAY.value)
 
 
 def merge_contiguous_segments(df: pl.DataFrame) -> pl.DataFrame:
     """Collapse the touching segments of one street under one measure into one emprise.
 
-    The other fields are identical within a group by construction, so the first row's are
-    kept.
+    A one-way street is chained apart, along its traffic (`chain_one_way_segments`).
     """
+    two_way = merge_contiguous_two_way_segments(df.filter(~is_one_way()))
+    one_way = merge_contiguous_one_way_segments(df.filter(is_one_way()))
+    return pl.concat([two_way, one_way.select(two_way.columns)], how="vertical")
+
+
+def merge_contiguous_one_way_segments(df: pl.DataFrame) -> pl.DataFrame:
+    traced = ["location_geometry", "location_direction"]
+    others = [column for column in df.columns if column not in MERGE_KEY + traced]
+    trace_dtype = pl.List(
+        pl.Struct({"location_geometry": pl.String, "location_direction": pl.String})
+    )
+    merged = (
+        df.group_by(MERGE_KEY, maintain_order=True)
+        .agg(
+            pl.struct(traced).alias("_traces"),
+            *[pl.col(column).first() for column in others],
+        )
+        .with_columns(
+            pl.col("_traces").map_elements(_chain_one_way_traces, return_dtype=trace_dtype)
+        )
+        .explode("_traces")
+        .unnest("_traces")
+    )
+    if df.height:
+        directions = dict(merged["location_direction"].value_counts().iter_rows())
+        logger.info(
+            f"Chained one-way segments along their traffic: {df.height} emprises become "
+            f"{merged.height} ({directions})"
+        )
+    return merged.select(df.columns)
+
+
+def merge_contiguous_two_way_segments(df: pl.DataFrame) -> pl.DataFrame:
+    """The other fields are identical within a group by construction, so the first row's
+    are kept."""
     others = [column for column in df.columns if column not in MERGE_KEY + ["location_geometry"]]
     merged = (
         df.group_by(MERGE_KEY, maintain_order=True)
@@ -691,8 +847,19 @@ def compute_geographic_split_order(df: pl.DataFrame) -> pl.DataFrame:
     """Rank the rows so that a regulation too large for one POST splits into neighbours.
 
     By municipality, then ~1 km latitude band, then longitude: a cheap bin-packing
-    heuristic, the slices carry no administrative meaning.
+    heuristic, the slices carry no administrative meaning. One-way streets are ranked
+    apart, so they do not move the slices of the other regulations.
     """
+    return pl.concat(
+        [
+            rank_geographically(df.filter(~is_one_way())),
+            rank_geographically(df.filter(is_one_way())),
+        ],
+        how="vertical",
+    )
+
+
+def rank_geographically(df: pl.DataFrame) -> pl.DataFrame:
     df = df.with_columns(
         pl.col("location_geometry")
         .str.extract(FIRST_COORDINATE, 1)
