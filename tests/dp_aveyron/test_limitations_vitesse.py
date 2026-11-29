@@ -9,12 +9,12 @@ from integrations.dp_aveyron.limitations_vitesse.data_source_integration import 
     MAX_IDENTIFIER_LENGTH,
     REFUSED_SEGMENTS,
     DataSourceIntegration,
+    add_heavy_goods_limits,
     compute_location_fields,
     compute_period_fields,
     compute_regulation_fields,
     compute_split_order,
     discard_refused_segments,
-    discard_vehicle_class_limits,
     measure_group_key,
 )
 
@@ -36,6 +36,7 @@ def stretches(**overrides):
     return (
         pl.DataFrame(data)
         .with_columns(pl.col("num_arrete").cast(pl.Utf8), pl.col("agglo").cast(pl.Utf8))
+        .with_columns(pl.lit(None, dtype=pl.Float64).alias("vehicle_heavyweight_max_weight"))
         # Derived, so the key never drifts from the speed a test overrides.
         .with_columns(measure_group_key().alias("measure_group_key"))
     )
@@ -302,7 +303,8 @@ def road(**overrides):
         "measure_max_speed": [90],
     }
     data.update(overrides)
-    return pl.DataFrame(data)
+    every_vehicle = pl.lit(None, dtype=pl.Float64).alias("vehicle_heavyweight_max_weight")
+    return pl.DataFrame(data).with_columns(every_vehicle)
 
 
 def test_a_stretch_signposted_on_both_sides_applies_both_ways():
@@ -404,7 +406,7 @@ def test_the_blocklist_matches_on_the_whole_stretch_not_a_prefix():
     assert kept.height == 1
 
 
-def test_only_a_limit_true_both_ways_and_for_every_vehicle_leaves_the_pipeline():
+def test_a_limit_leaves_the_pipeline_in_the_directions_it_holds_for_every_vehicle():
     """Order matters: D840 PR 17, `50 PL` on one side only, must not come out as "every
     vehicle at 90, both ways"."""
     raw = pl.DataFrame(
@@ -425,7 +427,21 @@ def test_only_a_limit_true_both_ways_and_for_every_vehicle_leaves_the_pipeline()
 
     clean = DataSourceIntegration(None, None).compute_clean_data(raw)  # type: ignore[arg-type]
 
-    assert clean["location_road_number"].to_list() == ["D2"]
+    published = clean.select(
+        "location_road_number",
+        "measure_max_speed",
+        "vehicle_heavyweight_max_weight",
+        "location_direction",
+    ).rows()
+    assert sorted(published, key=str) == sorted(
+        [
+            ("D1", 90, None, "BOTH"),
+            ("D1", 50, 3.5, "A_TO_B"),
+            ("D2", 90, None, "BOTH"),
+            ("D3", 90, None, "A_TO_B"),
+        ],
+        key=str,
+    )
 
 
 def test_split_order_follows_the_road_then_the_milestones():
@@ -449,21 +465,37 @@ def test_split_order_follows_the_road_then_the_milestones():
 
 def specified(*specs):
     """One stretch per `limit_spec` value, all under the same general limit."""
-    return pl.DataFrame({"limit_spec": list(specs), "measure_max_speed": [90] * len(specs)})
+    return pl.DataFrame(
+        {
+            "limit_spec": list(specs),
+            "measure_max_speed": [90] * len(specs),
+            "vehicle_heavyweight_max_weight": [None] * len(specs),
+        },
+        schema_overrides={"limit_spec": pl.Utf8, "vehicle_heavyweight_max_weight": pl.Float64},
+    ).with_columns(measure_group_key().alias("measure_group_key"))
 
 
-def test_a_limit_for_a_vehicle_class_is_a_conflict_and_drops_the_stretch():
-    """`50 PL` under a general 90: "every vehicle at 90" would be false for lorries."""
-    assert discard_vehicle_class_limits(specified("50 PL")).height == 0
-    assert discard_vehicle_class_limits(specified("30 PL>12T")).height == 0
+def test_a_heavy_goods_limit_is_added_next_to_the_general_limit():
+    """`30 PL` is 30 km/h over 3.5 t, `50 PL>12T` 50 km/h over 12 t; the 90 stays."""
+    result = add_heavy_goods_limits(specified("30 PL", "50 PL>12T"))
+
+    assert sorted(
+        result.select("measure_max_speed", "vehicle_heavyweight_max_weight").rows(), key=str
+    ) == sorted([(90, None), (90, None), (30, 3.5), (50, 12.0)], key=str)
+    assert sorted(result["measure_group_key"]) == ["V30-PL3-5", "V50-PL12", "V90", "V90"]
+
+
+def test_a_limit_for_another_vehicle_class_is_a_conflict_and_drops_the_stretch():
+    """`50 bus` under a general 90: "every vehicle at 90" would be false for buses."""
+    assert add_heavy_goods_limits(specified("50 bus")).height == 0
 
 
 def test_a_condition_dialog_cannot_express_keeps_the_general_limit():
     """`70 chaussee mouillee`: the 90 stays true on a dry road, so it is published alone."""
-    kept = discard_vehicle_class_limits(specified("70 chaussee mouillee", "70 par temps de pluie"))
+    kept = add_heavy_goods_limits(specified("70 chaussee mouillee", "70 par temps de pluie"))
     assert kept.height == 2
 
 
 def test_a_stretch_without_limit_spec_is_untouched():
-    kept = discard_vehicle_class_limits(specified(None, ""))
+    kept = add_heavy_goods_limits(specified(None, ""))
     assert kept.height == 2
