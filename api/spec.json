@@ -94,7 +94,7 @@
                     "Public"
                 ],
                 "summary": "Exporter les restrictions de circulation au format CSV",
-                "description": "Exporte la base nationale des restrictions au format CSV. **Une ligne = une emprise**\n(localisation d'une mesure). Les colonnes exposent notamment l'UUID et le titre de l'arr\u00eat\u00e9,\nle lien vers le document source (PDF), ainsi que le type de restriction.\n\n### Comportement par d\u00e9faut\nSans aucun filtre, l'export porte sur **toute la base publi\u00e9e** (tous statuts confondus). Cet\nexport complet est pr\u00e9-g\u00e9n\u00e9r\u00e9 et servi depuis un cache pour un t\u00e9l\u00e9chargement rapide.\n\n### Filtres\nLes m\u00eames filtres que l'API JSON de recherche (`GET /api/regulations/json`) sont disponibles.\nD\u00e8s qu'un filtre est fourni, l'export est calcul\u00e9 \u00e0 la vol\u00e9e.\n\n### Authentification\nCette route est publique : aucune authentification n'est requise.\n\n### Format de la r\u00e9ponse\nUn fichier CSV encod\u00e9 en UTF-8 (avec BOM), d\u00e9limit\u00e9 par des points-virgules (`;`).",
+                "description": "Exporte la base nationale des restrictions au format CSV. **Une ligne = une emprise**\n(localisation d'une mesure). Les colonnes exposent notamment l'UUID et le titre de l'arr\u00eat\u00e9,\nle lien vers le document source (PDF), ainsi que le type de restriction.\n\nPour une emprise d\u00e9limit\u00e9e par une section, les colonnes `emprise_debut` et `emprise_fin` d\u00e9crivent\nles points A et B (num\u00e9ro ou voie transversale, point de rep\u00e8re), et `sens_circulation` indique le sens\nconcern\u00e9 relativement \u00e0 ces points : \u00ab Double sens \u00bb, \u00ab Sens A vers B \u00bb ou \u00ab Sens B vers A \u00bb.\n\n### Comportement par d\u00e9faut\nSans aucun filtre, l'export porte sur **toute la base publi\u00e9e** (tous statuts confondus). Cet\nexport complet est pr\u00e9-g\u00e9n\u00e9r\u00e9 et servi depuis un cache pour un t\u00e9l\u00e9chargement rapide.\n\n### Filtres\nLes m\u00eames filtres que l'API JSON de recherche (`GET /api/regulations/json`) sont disponibles.\nD\u00e8s qu'un filtre est fourni, l'export est calcul\u00e9 \u00e0 la vol\u00e9e.\n\n### Authentification\nCette route est publique : aucune authentification n'est requise.\n\n### Format de la r\u00e9ponse\nUn fichier CSV encod\u00e9 en UTF-8 (avec BOM), d\u00e9limit\u00e9 par des points-virgules (`;`).",
                 "operationId": "get_api_regulations_csv",
                 "parameters": [
                     {
@@ -179,7 +179,8 @@
                                 "noOvertaking",
                                 "noEntry",
                                 "speedLimitation",
-                                "parkingProhibited"
+                                "parkingProhibited",
+                                "oneWay"
                             ]
                         }
                     },
@@ -395,7 +396,8 @@
                                 "noOvertaking",
                                 "noEntry",
                                 "speedLimitation",
-                                "parkingProhibited"
+                                "parkingProhibited",
+                                "oneWay"
                             ]
                         }
                     },
@@ -483,6 +485,147 @@
                                         "error": {
                                             "type": "string",
                                             "example": "Invalid \"status\" parameter"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/locations/check": {
+            "post": {
+                "tags": [
+                    "Private"
+                ],
+                "operationId": "post_api_locations_check",
+                "requestBody": {
+                    "description": "Une localisation, au m\u00eame format que les \u00e9l\u00e9ments de `measures[].locations` de `POST /api/regulations`. Rien n'est enregistr\u00e9 : la g\u00e9om\u00e9trie est calcul\u00e9e et contr\u00f4l\u00e9e exactement comme lors de la cr\u00e9ation d'un arr\u00eat\u00e9, ce qui permet de d\u00e9tecter les refus (g\u00e9ocodage, localisation hors du territoire de l'organisation, zone sans rue) avant d'envoyer l'arr\u00eat\u00e9 complet.",
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object"
+                            },
+                            "example": {
+                                "roadType": "lane",
+                                "namedStreet": {
+                                    "cityCode": "60560",
+                                    "cityLabel": "Orry-La-Ville",
+                                    "roadName": "Rue de Sylvie",
+                                    "direction": "BOTH"
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Localisation accept\u00e9e",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "accepted": {
+                                            "type": "boolean",
+                                            "example": true
+                                        },
+                                        "geometry": {
+                                            "description": "G\u00e9om\u00e9trie GeoJSON calcul\u00e9e pour la localisation.",
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Localisation refus\u00e9e : elle le serait aussi \u00e0 la cr\u00e9ation de l'arr\u00eat\u00e9. `reason` en donne le motif.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "example": 400
+                                        },
+                                        "accepted": {
+                                            "type": "boolean",
+                                            "example": false
+                                        },
+                                        "reason": {
+                                            "type": "string",
+                                            "example": "organization_cannot_intervene_on_geometry",
+                                            "enum": [
+                                                "organization_cannot_intervene_on_geometry",
+                                                "geocoding_failed",
+                                                "lane_geocoding_failed",
+                                                "intersection_not_found",
+                                                "numbered_road_geocoding_failed",
+                                                "abscissa_out_of_range",
+                                                "zone_without_streets"
+                                            ]
+                                        },
+                                        "detail": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Non authentifi\u00e9 / identifiants client invalides",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "example": "Unauthorized"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Erreur de validation (localisation incompl\u00e8te ou mal form\u00e9e)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "example": 422
+                                        },
+                                        "detail": {
+                                            "type": "string",
+                                            "example": "Validation failed"
+                                        },
+                                        "violations": {
+                                            "type": "array",
+                                            "items": {
+                                                "properties": {
+                                                    "propertyPath": {
+                                                        "type": "string",
+                                                        "example": "location.roadType"
+                                                    },
+                                                    "title": {
+                                                        "type": "string",
+                                                        "example": "Cette valeur ne doit pas \u00eatre vide."
+                                                    },
+                                                    "parameters": {
+                                                        "type": "object"
+                                                    }
+                                                },
+                                                "type": "object"
+                                            }
                                         }
                                     },
                                     "type": "object"
@@ -673,7 +816,8 @@
                                                         "noEntry",
                                                         "speedLimitation",
                                                         "parkingProhibited",
-                                                        "noOvertaking"
+                                                        "noOvertaking",
+                                                        "oneWay"
                                                     ]
                                                 },
                                                 "maxSpeed": {
@@ -815,6 +959,11 @@
                                                                 "type": "boolean",
                                                                 "nullable": true
                                                             },
+                                                            "isPublicHolidaysExcluded": {
+                                                                "description": "Exclut les jours f\u00e9ri\u00e9s de la p\u00e9riode (par d\u00e9faut : false)",
+                                                                "type": "boolean",
+                                                                "nullable": true
+                                                            },
                                                             "dailyRange": {
                                                                 "properties": {
                                                                     "recurrenceType": {
@@ -881,7 +1030,8 @@
                                                                     "departmentalRoad",
                                                                     "nationalRoad",
                                                                     "rawGeoJSON",
-                                                                    "zone"
+                                                                    "zone",
+                                                                    "wholeCity"
                                                                 ]
                                                             },
                                                             "namedStreet": {
@@ -923,6 +1073,7 @@
                                                                         "nullable": true
                                                                     },
                                                                     "direction": {
+                                                                        "description": "Sens de circulation concern\u00e9, relativement aux points de d\u00e9but (A) et de fin (B). Pour une voie enti\u00e8re, A est l'extr\u00e9mit\u00e9 la plus \u00e0 l'ouest de la voie et B l'extr\u00e9mit\u00e9 oppos\u00e9e. `BOTH` par d\u00e9faut.",
                                                                         "type": "string",
                                                                         "nullable": true,
                                                                         "enum": [
@@ -1054,6 +1205,14 @@
                                                                     "geometry": {
                                                                         "type": "string",
                                                                         "nullable": true
+                                                                    },
+                                                                    "exceptions": {
+                                                                        "description": "Emprises exclues de la restriction (\u00ab Sauf... \u00bb), soustraites du trac\u00e9.",
+                                                                        "type": "array",
+                                                                        "items": {
+                                                                            "$ref": "#/components/schemas/WholeCityException"
+                                                                        },
+                                                                        "nullable": true
                                                                     }
                                                                 },
                                                                 "type": "object",
@@ -1073,6 +1232,40 @@
                                                                         "description": "Polygone GeoJSON s\u00e9rialis\u00e9 en cha\u00eene JSON d\u00e9limitant la zone.",
                                                                         "type": "string",
                                                                         "example": "{\"type\":\"Polygon\",\"coordinates\":[[[2.325,48.9125],[2.331,48.9125],[2.331,48.9152],[2.325,48.9152],[2.325,48.9125]]]}",
+                                                                        "nullable": true
+                                                                    },
+                                                                    "exceptions": {
+                                                                        "description": "Emprises exclues de la restriction (\u00ab Sauf... \u00bb), soustraites des tron\u00e7ons couverts par la zone.",
+                                                                        "type": "array",
+                                                                        "items": {
+                                                                            "$ref": "#/components/schemas/WholeCityException"
+                                                                        },
+                                                                        "nullable": true
+                                                                    }
+                                                                },
+                                                                "type": "object",
+                                                                "nullable": true
+                                                            },
+                                                            "wholeCity": {
+                                                                "description": "Ville enti\u00e8re. Renseign\u00e9 lorsque `roadType` vaut `wholeCity` : la restriction s'applique \u00e0 toutes les voies de la commune, sauf les emprises list\u00e9es dans `exceptions`.",
+                                                                "properties": {
+                                                                    "cityCode": {
+                                                                        "description": "Code INSEE de la commune.",
+                                                                        "type": "string",
+                                                                        "example": "93070",
+                                                                        "nullable": true
+                                                                    },
+                                                                    "cityLabel": {
+                                                                        "type": "string",
+                                                                        "example": "Saint-Ouen-sur-Seine",
+                                                                        "nullable": true
+                                                                    },
+                                                                    "exceptions": {
+                                                                        "description": "Emprises exclues de la restriction (\u00ab Sauf... \u00bb).",
+                                                                        "type": "array",
+                                                                        "items": {
+                                                                            "$ref": "#/components/schemas/WholeCityException"
+                                                                        },
                                                                         "nullable": true
                                                                     }
                                                                 },
@@ -1288,7 +1481,8 @@
                                                         "noEntry",
                                                         "speedLimitation",
                                                         "parkingProhibited",
-                                                        "noOvertaking"
+                                                        "noOvertaking",
+                                                        "oneWay"
                                                     ]
                                                 },
                                                 "maxSpeed": {
@@ -1430,6 +1624,11 @@
                                                                 "type": "boolean",
                                                                 "nullable": true
                                                             },
+                                                            "isPublicHolidaysExcluded": {
+                                                                "description": "Exclut les jours f\u00e9ri\u00e9s de la p\u00e9riode (par d\u00e9faut : false)",
+                                                                "type": "boolean",
+                                                                "nullable": true
+                                                            },
                                                             "dailyRange": {
                                                                 "properties": {
                                                                     "recurrenceType": {
@@ -1496,7 +1695,8 @@
                                                                     "departmentalRoad",
                                                                     "nationalRoad",
                                                                     "rawGeoJSON",
-                                                                    "zone"
+                                                                    "zone",
+                                                                    "wholeCity"
                                                                 ]
                                                             },
                                                             "namedStreet": {
@@ -1538,6 +1738,7 @@
                                                                         "nullable": true
                                                                     },
                                                                     "direction": {
+                                                                        "description": "Sens de circulation concern\u00e9, relativement aux points de d\u00e9but (A) et de fin (B). Pour une voie enti\u00e8re, A est l'extr\u00e9mit\u00e9 la plus \u00e0 l'ouest de la voie et B l'extr\u00e9mit\u00e9 oppos\u00e9e. `BOTH` par d\u00e9faut.",
                                                                         "type": "string",
                                                                         "nullable": true,
                                                                         "enum": [
@@ -1669,6 +1870,24 @@
                                                                     "geometry": {
                                                                         "type": "string",
                                                                         "nullable": true
+                                                                    },
+                                                                    "exceptions": {
+                                                                        "description": "Emprises exclues de la restriction (\u00ab Sauf... \u00bb), soustraites du trac\u00e9.",
+                                                                        "type": "array",
+                                                                        "items": {
+                                                                            "$ref": "#/components/schemas/WholeCityException"
+                                                                        },
+                                                                        "nullable": true
+                                                                    },
+                                                                    "direction": {
+                                                                        "description": "Sens de circulation concern\u00e9, relativement au trac\u00e9 : A est le premier point de la g\u00e9om\u00e9trie, B le dernier. `BOTH` par d\u00e9faut.",
+                                                                        "type": "string",
+                                                                        "nullable": true,
+                                                                        "enum": [
+                                                                            "BOTH",
+                                                                            "A_TO_B",
+                                                                            "B_TO_A"
+                                                                        ]
                                                                     }
                                                                 },
                                                                 "type": "object",
@@ -1688,6 +1907,40 @@
                                                                         "description": "Polygone GeoJSON s\u00e9rialis\u00e9 en cha\u00eene JSON d\u00e9limitant la zone.",
                                                                         "type": "string",
                                                                         "example": "{\"type\":\"Polygon\",\"coordinates\":[[[2.325,48.9125],[2.331,48.9125],[2.331,48.9152],[2.325,48.9152],[2.325,48.9125]]]}",
+                                                                        "nullable": true
+                                                                    },
+                                                                    "exceptions": {
+                                                                        "description": "Emprises exclues de la restriction (\u00ab Sauf... \u00bb), soustraites des tron\u00e7ons couverts par la zone.",
+                                                                        "type": "array",
+                                                                        "items": {
+                                                                            "$ref": "#/components/schemas/WholeCityException"
+                                                                        },
+                                                                        "nullable": true
+                                                                    }
+                                                                },
+                                                                "type": "object",
+                                                                "nullable": true
+                                                            },
+                                                            "wholeCity": {
+                                                                "description": "Ville enti\u00e8re. Renseign\u00e9 lorsque `roadType` vaut `wholeCity` : la restriction s'applique \u00e0 toutes les voies de la commune, sauf les emprises list\u00e9es dans `exceptions`.",
+                                                                "properties": {
+                                                                    "cityCode": {
+                                                                        "description": "Code INSEE de la commune.",
+                                                                        "type": "string",
+                                                                        "example": "93070",
+                                                                        "nullable": true
+                                                                    },
+                                                                    "cityLabel": {
+                                                                        "type": "string",
+                                                                        "example": "Saint-Ouen-sur-Seine",
+                                                                        "nullable": true
+                                                                    },
+                                                                    "exceptions": {
+                                                                        "description": "Emprises exclues de la restriction (\u00ab Sauf... \u00bb).",
+                                                                        "type": "array",
+                                                                        "items": {
+                                                                            "$ref": "#/components/schemas/WholeCityException"
+                                                                        },
                                                                         "nullable": true
                                                                     }
                                                                 },
@@ -2131,7 +2384,7 @@
                                                         "example": "123e4567-e89b-12d3-a456-426614174000"
                                                     },
                                                     "type": {
-                                                        "description": "Type de mesure : `alternateRoad` (circulation altern\u00e9e), `noOvertaking` (interdiction de d\u00e9passer), `noEntry` (interdiction de circuler), `speedLimitation` (limitation de vitesse), `parkingProhibited` (stationnement interdit).",
+                                                        "description": "Type de mesure : `alternateRoad` (circulation altern\u00e9e), `noOvertaking` (interdiction de d\u00e9passer), `noEntry` (interdiction de circuler), `speedLimitation` (limitation de vitesse), `parkingProhibited` (stationnement interdit), `oneWay` (sens unique : la circulation n'est autoris\u00e9e que dans le sens donn\u00e9 par `direction`).",
                                                         "type": "string",
                                                         "example": "speedLimitation",
                                                         "enum": [
@@ -2139,7 +2392,8 @@
                                                             "noOvertaking",
                                                             "noEntry",
                                                             "speedLimitation",
-                                                            "parkingProhibited"
+                                                            "parkingProhibited",
+                                                            "oneWay"
                                                         ]
                                                     },
                                                     "maxSpeed": {
@@ -2234,13 +2488,25 @@
                                                                         },
                                                                         "type": "object"
                                                                     }
+                                                                },
+                                                                "isPublicHolidaysExcluded": {
+                                                                    "description": "Vrai si la p\u00e9riode ne s'applique pas les jours f\u00e9ri\u00e9s.",
+                                                                    "type": "boolean"
+                                                                },
+                                                                "excludedPublicHolidays": {
+                                                                    "description": "Jours f\u00e9ri\u00e9s exclus de la p\u00e9riode (AAAA-MM-JJ), parmi les jours d'application. Pour une p\u00e9riode sans date de fin, limit\u00e9s aux 12 prochains mois.",
+                                                                    "type": "array",
+                                                                    "items": {
+                                                                        "type": "string",
+                                                                        "format": "date"
+                                                                    }
                                                                 }
                                                             },
                                                             "type": "object"
                                                         }
                                                     },
                                                     "locations": {
-                                                        "description": "Emplacements g\u00e9ographiques sur lesquels la mesure s'applique. Chaque emplacement est d\u00e9crit selon son type de voirie (`roadType`) ; un seul des champs `namedStreet`, `numberedRoad`, `rawGeoJSON`, `storageArea` ou `zone` est renseign\u00e9, les autres valent `null`.",
+                                                        "description": "Emplacements g\u00e9ographiques sur lesquels la mesure s'applique. Chaque emplacement est d\u00e9crit selon son type de voirie (`roadType`) ; un seul des champs `namedStreet`, `numberedRoad`, `rawGeoJSON`, `storageArea`, `zone` ou `wholeCity` est renseign\u00e9, les autres valent `null`.",
                                                         "type": "array",
                                                         "items": {
                                                             "properties": {
@@ -2249,7 +2515,7 @@
                                                                     "type": "string"
                                                                 },
                                                                 "roadType": {
-                                                                    "description": "Type de voirie : `lane` (voie nomm\u00e9e en milieu urbain), `departmentalRoad` (route d\u00e9partementale), `nationalRoad` (route nationale), `rawGeoJSON` (g\u00e9om\u00e9trie GeoJSON brute fournie par l'organisation), `zone` (trac\u00e9 de zone : les tron\u00e7ons de rues couverts par le p\u00e9rim\u00e8tre dessin\u00e9).",
+                                                                    "description": "Type de voirie : `lane` (voie nomm\u00e9e en milieu urbain), `departmentalRoad` (route d\u00e9partementale), `nationalRoad` (route nationale), `rawGeoJSON` (g\u00e9om\u00e9trie GeoJSON brute fournie par l'organisation), `zone` (trac\u00e9 de zone : les tron\u00e7ons de rues couverts par le p\u00e9rim\u00e8tre dessin\u00e9), `wholeCity` (toutes les voies d'une commune).",
                                                                     "type": "string",
                                                                     "example": "lane",
                                                                     "enum": [
@@ -2257,7 +2523,8 @@
                                                                         "departmentalRoad",
                                                                         "nationalRoad",
                                                                         "rawGeoJSON",
-                                                                        "zone"
+                                                                        "zone",
+                                                                        "wholeCity"
                                                                     ]
                                                                 },
                                                                 "namedStreet": {
@@ -2292,6 +2559,17 @@
                                                                             "description": "Nom de la voie transversale marquant la fin.",
                                                                             "type": "string",
                                                                             "nullable": true
+                                                                        },
+                                                                        "direction": {
+                                                                            "description": "Sens de circulation concern\u00e9, relativement au point de d\u00e9but A (`fromHouseNumber` ou `fromRoadName`) et au point de fin B (`toHouseNumber` ou `toRoadName`) : `BOTH` (les deux sens), `A_TO_B` (de A vers B uniquement) ou `B_TO_A` (de B vers A uniquement).",
+                                                                            "type": "string",
+                                                                            "example": "BOTH",
+                                                                            "nullable": true,
+                                                                            "enum": [
+                                                                                "BOTH",
+                                                                                "A_TO_B",
+                                                                                "B_TO_A"
+                                                                            ]
                                                                         }
                                                                     },
                                                                     "type": "object",
@@ -2339,6 +2617,17 @@
                                                                             "description": "C\u00f4t\u00e9 du PR de fin.",
                                                                             "type": "string",
                                                                             "nullable": true
+                                                                        },
+                                                                        "direction": {
+                                                                            "description": "Sens de circulation concern\u00e9, relativement au PR de d\u00e9but A (`fromPointNumber`) et au PR de fin B (`toPointNumber`) : `BOTH` (les deux sens), `A_TO_B` (de A vers B uniquement) ou `B_TO_A` (de B vers A uniquement).",
+                                                                            "type": "string",
+                                                                            "example": "BOTH",
+                                                                            "nullable": true,
+                                                                            "enum": [
+                                                                                "BOTH",
+                                                                                "A_TO_B",
+                                                                                "B_TO_A"
+                                                                            ]
                                                                         }
                                                                     },
                                                                     "type": "object",
@@ -2350,6 +2639,23 @@
                                                                         "label": {
                                                                             "description": "Libell\u00e9 descriptif de la zone.",
                                                                             "type": "string"
+                                                                        },
+                                                                        "exceptions": {
+                                                                            "description": "Emprises exclues de la restriction (\u00ab Sauf... \u00bb).",
+                                                                            "type": "array",
+                                                                            "items": {
+                                                                                "$ref": "#/components/schemas/WholeCityExceptionView"
+                                                                            }
+                                                                        },
+                                                                        "direction": {
+                                                                            "description": "Sens de circulation concern\u00e9, relativement au trac\u00e9 : A est le premier point de la g\u00e9om\u00e9trie, B le dernier. `BOTH` (les deux sens), `A_TO_B` ou `B_TO_A`.",
+                                                                            "type": "string",
+                                                                            "example": "BOTH",
+                                                                            "enum": [
+                                                                                "BOTH",
+                                                                                "A_TO_B",
+                                                                                "B_TO_A"
+                                                                            ]
                                                                         }
                                                                     },
                                                                     "type": "object",
@@ -2374,6 +2680,38 @@
                                                                             "description": "Libell\u00e9 descriptif de la zone.",
                                                                             "type": "string",
                                                                             "example": "Quartier des Docks"
+                                                                        },
+                                                                        "exceptions": {
+                                                                            "description": "Emprises exclues de la restriction (\u00ab Sauf... \u00bb).",
+                                                                            "type": "array",
+                                                                            "items": {
+                                                                                "$ref": "#/components/schemas/WholeCityExceptionView"
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                    "type": "object",
+                                                                    "nullable": true
+                                                                },
+                                                                "wholeCity": {
+                                                                    "description": "Ville enti\u00e8re. Renseign\u00e9 lorsque `roadType` vaut `wholeCity` : la restriction s'applique \u00e0 toutes les voies de la commune, sauf les emprises list\u00e9es dans `exceptions`.",
+                                                                    "properties": {
+                                                                        "cityCode": {
+                                                                            "description": "Code INSEE de la commune.",
+                                                                            "type": "string",
+                                                                            "example": "93070",
+                                                                            "nullable": true
+                                                                        },
+                                                                        "cityLabel": {
+                                                                            "type": "string",
+                                                                            "example": "Saint-Ouen-sur-Seine",
+                                                                            "nullable": true
+                                                                        },
+                                                                        "exceptions": {
+                                                                            "description": "Emprises exclues de la restriction (\u00ab Sauf... \u00bb).",
+                                                                            "type": "array",
+                                                                            "items": {
+                                                                                "$ref": "#/components/schemas/WholeCityExceptionView"
+                                                                            }
                                                                         }
                                                                     },
                                                                     "type": "object",
@@ -2746,132 +3084,256 @@
     },
     "components": {
         "schemas": {
-            "RegulationOrderRecordStatusEnum": {
-                "type": "string",
-                "enum": [
-                    "draft",
-                    "published"
-                ]
-            },
-            "MeasureTypeEnum": {
-                "type": "string",
-                "enum": [
-                    "alternateRoad",
-                    "noOvertaking",
-                    "noEntry",
-                    "speedLimitation",
-                    "parkingProhibited"
-                ]
-            },
-            "PeriodRecurrenceTypeEnum": {
-                "type": "string",
-                "enum": [
-                    "everyDay",
-                    "certainDays"
-                ]
-            },
-            "SaveTimeSlotDTO": {
+            "WholeCityException": {
+                "description": "Emprise exclue de la restriction (\u00ab Sauf... \u00bb). Renseigner `roadType` et le sous-objet du m\u00eame nom (`namedStreet` pour `lane`). Les exceptions imbriqu\u00e9es d'un sous-objet `zone` ou `rawGeoJSON` sont ignor\u00e9es.",
                 "properties": {
-                    "startTime": {
+                    "roadType": {
                         "type": "string",
-                        "nullable": true
-                    },
-                    "endTime": {
-                        "type": "string",
-                        "nullable": true
-                    }
-                },
-                "type": "object"
-            },
-            "SaveDailyRangeDTO": {
-                "properties": {
-                    "recurrenceType": {
-                        "nullable": true,
-                        "oneOf": [
-                            {
-                                "$ref": "#/components/schemas/PeriodRecurrenceTypeEnum"
-                            }
+                        "example": "lane",
+                        "enum": [
+                            "lane",
+                            "departmentalRoad",
+                            "nationalRoad",
+                            "rawGeoJSON",
+                            "zone"
                         ]
                     },
-                    "applicableDays": {
-                        "oneOf": [
-                            {
-                                "type": "array",
-                                "items": {
-                                    "type": "string"
-                                }
+                    "namedStreet": {
+                        "description": "Voie exclue (roadType = lane). Pour une exception de \u00ab Ville enti\u00e8re \u00bb, `cityCode`/`cityLabel` sont h\u00e9rit\u00e9s de la localisation parente s'ils sont omis.",
+                        "properties": {
+                            "cityCode": {
+                                "type": "string",
+                                "nullable": true
                             },
-                            {
-                                "type": "object",
-                                "additionalProperties": {
-                                    "type": "string"
-                                }
+                            "cityLabel": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "roadName": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "fromPointType": {
+                                "type": "string",
+                                "nullable": true,
+                                "enum": [
+                                    "houseNumber",
+                                    "intersection"
+                                ]
+                            },
+                            "fromHouseNumber": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "fromRoadName": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "toPointType": {
+                                "type": "string",
+                                "nullable": true,
+                                "enum": [
+                                    "houseNumber",
+                                    "intersection"
+                                ]
+                            },
+                            "toHouseNumber": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "toRoadName": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "direction": {
+                                "type": "string",
+                                "nullable": true,
+                                "enum": [
+                                    "BOTH",
+                                    "A_TO_B",
+                                    "B_TO_A"
+                                ]
                             }
-                        ],
-                        "default": []
+                        },
+                        "type": "object",
+                        "nullable": true
+                    },
+                    "departmentalRoad": {
+                        "$ref": "#/components/schemas/NumberedRoadException"
+                    },
+                    "nationalRoad": {
+                        "$ref": "#/components/schemas/NumberedRoadException"
+                    },
+                    "zone": {
+                        "description": "Zone exclue (roadType = zone), p\u00e9rim\u00e8tre en polygone GeoJSON.",
+                        "properties": {
+                            "label": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "geometry": {
+                                "description": "Polygone GeoJSON s\u00e9rialis\u00e9 en cha\u00eene JSON.",
+                                "type": "string",
+                                "nullable": true
+                            }
+                        },
+                        "type": "object",
+                        "nullable": true
+                    },
+                    "rawGeoJSON": {
+                        "description": "Trac\u00e9 libre exclu (roadType = rawGeoJSON).",
+                        "properties": {
+                            "label": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "geometry": {
+                                "description": "G\u00e9om\u00e9trie GeoJSON s\u00e9rialis\u00e9e en cha\u00eene JSON.",
+                                "type": "string",
+                                "nullable": true
+                            }
+                        },
+                        "type": "object",
+                        "nullable": true
                     }
                 },
                 "type": "object"
             },
-            "SavePeriodDTO": {
+            "WholeCityExceptionView": {
+                "description": "Emprise exclue de la restriction (\u00ab Sauf... \u00bb).",
                 "properties": {
-                    "startDate": {
+                    "roadType": {
                         "type": "string",
-                        "nullable": true
-                    },
-                    "startTime": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "endDate": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "endTime": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "recurrenceType": {
-                        "nullable": true,
-                        "oneOf": [
-                            {
-                                "$ref": "#/components/schemas/PeriodRecurrenceTypeEnum"
-                            }
+                        "enum": [
+                            "lane",
+                            "departmentalRoad",
+                            "nationalRoad",
+                            "rawGeoJSON",
+                            "zone"
                         ]
                     },
-                    "isPermanent": {
-                        "type": "boolean",
-                        "nullable": true,
-                        "default": false
+                    "label": {
+                        "description": "Nom de la voie, num\u00e9ro de route ou libell\u00e9 du trac\u00e9 exclu.",
+                        "type": "string",
+                        "example": "Rue Ardoin"
                     },
-                    "timeSlots": {
-                        "nullable": true,
-                        "oneOf": [
-                            {
-                                "type": "array",
-                                "items": {
-                                    "$ref": "#/components/schemas/SaveTimeSlotDTO"
-                                }
+                    "fromHouseNumber": {
+                        "description": "Num\u00e9ro de d\u00e9but (exception de type lane).",
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "fromRoadName": {
+                        "description": "Voie transversale de d\u00e9but (exception de type lane).",
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "toHouseNumber": {
+                        "description": "Num\u00e9ro de fin (exception de type lane).",
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "toRoadName": {
+                        "description": "Voie transversale de fin (exception de type lane).",
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "numberedRoad": {
+                        "description": "D\u00e9tail de la section exclue (exception de type departmentalRoad ou nationalRoad).",
+                        "properties": {
+                            "administrator": {
+                                "type": "string",
+                                "nullable": true
                             },
-                            {
-                                "type": "object",
-                                "additionalProperties": {
-                                    "$ref": "#/components/schemas/SaveTimeSlotDTO"
-                                }
+                            "roadNumber": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "fromPointNumber": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "fromAbscissa": {
+                                "type": "integer",
+                                "nullable": true
+                            },
+                            "fromSide": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "toPointNumber": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "toAbscissa": {
+                                "type": "integer",
+                                "nullable": true
+                            },
+                            "toSide": {
+                                "type": "string",
+                                "nullable": true
                             }
-                        ],
-                        "default": []
-                    },
-                    "dailyRange": {
-                        "nullable": true,
-                        "oneOf": [
-                            {
-                                "$ref": "#/components/schemas/SaveDailyRangeDTO"
-                            }
-                        ]
+                        },
+                        "type": "object",
+                        "nullable": true
                     }
                 },
                 "type": "object"
+            },
+            "NumberedRoadException": {
+                "description": "Section de route num\u00e9rot\u00e9e exclue (roadType = departmentalRoad ou nationalRoad). Gestionnaire, num\u00e9ro de route et PR de d\u00e9but/fin requis.",
+                "properties": {
+                    "administrator": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "roadNumber": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "fromDepartmentCode": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "fromPointNumber": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "fromAbscissa": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "fromSide": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "toDepartmentCode": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "toPointNumber": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "toAbscissa": {
+                        "type": "integer",
+                        "nullable": true
+                    },
+                    "toSide": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "direction": {
+                        "type": "string",
+                        "nullable": true,
+                        "enum": [
+                            "BOTH",
+                            "A_TO_B",
+                            "B_TO_A"
+                        ]
+                    }
+                },
+                "type": "object",
+                "nullable": true
             },
             "RoadTypeEnum": {
                 "type": "string",
@@ -3006,15 +3468,55 @@
                 },
                 "type": "object"
             },
-            "SaveRawGeoJSONDTO": {
+            "SaveWholeCityExceptionDTO": {
                 "properties": {
-                    "label": {
-                        "type": "string",
-                        "nullable": true
+                    "roadType": {
+                        "nullable": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/RoadTypeEnum"
+                            }
+                        ]
                     },
-                    "geometry": {
-                        "type": "string",
-                        "nullable": true
+                    "namedStreet": {
+                        "nullable": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/SaveNamedStreetDTO"
+                            }
+                        ]
+                    },
+                    "departmentalRoad": {
+                        "nullable": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/SaveNumberedRoadDTO"
+                            }
+                        ]
+                    },
+                    "nationalRoad": {
+                        "nullable": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/SaveNumberedRoadDTO"
+                            }
+                        ]
+                    },
+                    "zone": {
+                        "nullable": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/SaveZoneDTO"
+                            }
+                        ]
+                    },
+                    "rawGeoJSON": {
+                        "nullable": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/SaveRawGeoJSONDTO"
+                            }
+                        ]
                     }
                 },
                 "type": "object"
@@ -3028,6 +3530,93 @@
                     "geometry": {
                         "type": "string",
                         "nullable": true
+                    },
+                    "exceptions": {
+                        "title": "Exceptions (\u00ab Sauf... \u00bb) \u2014 uniquement au niveau localisation, ignor\u00e9es dans le\nsous-objet zone d'une exception.",
+                        "oneOf": [
+                            {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/components/schemas/SaveWholeCityExceptionDTO"
+                                }
+                            },
+                            {
+                                "type": "object",
+                                "additionalProperties": {
+                                    "$ref": "#/components/schemas/SaveWholeCityExceptionDTO"
+                                }
+                            }
+                        ],
+                        "default": []
+                    }
+                },
+                "type": "object"
+            },
+            "SaveRawGeoJSONDTO": {
+                "properties": {
+                    "label": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "geometry": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "exceptions": {
+                        "title": "Exceptions (\u00ab Sauf... \u00bb) \u2014 uniquement au niveau localisation, ignor\u00e9es dans le\nsous-objet rawGeoJSON d'une exception.",
+                        "oneOf": [
+                            {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/components/schemas/SaveWholeCityExceptionDTO"
+                                }
+                            },
+                            {
+                                "type": "object",
+                                "additionalProperties": {
+                                    "$ref": "#/components/schemas/SaveWholeCityExceptionDTO"
+                                }
+                            }
+                        ],
+                        "default": []
+                    },
+                    "direction": {
+                        "nullable": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/DirectionEnum"
+                            }
+                        ]
+                    }
+                },
+                "type": "object"
+            },
+            "SaveWholeCityDTO": {
+                "properties": {
+                    "cityCode": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "cityLabel": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "exceptions": {
+                        "oneOf": [
+                            {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/components/schemas/SaveWholeCityExceptionDTO"
+                                }
+                            },
+                            {
+                                "type": "object",
+                                "additionalProperties": {
+                                    "$ref": "#/components/schemas/SaveWholeCityExceptionDTO"
+                                }
+                            }
+                        ],
+                        "default": []
                     }
                 },
                 "type": "object"
@@ -3079,6 +3668,147 @@
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveZoneDTO"
+                            }
+                        ]
+                    },
+                    "wholeCity": {
+                        "nullable": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/SaveWholeCityDTO"
+                            }
+                        ]
+                    }
+                },
+                "type": "object"
+            },
+            "RegulationOrderRecordStatusEnum": {
+                "type": "string",
+                "enum": [
+                    "draft",
+                    "published"
+                ]
+            },
+            "MeasureTypeEnum": {
+                "type": "string",
+                "enum": [
+                    "alternateRoad",
+                    "noOvertaking",
+                    "noEntry",
+                    "speedLimitation",
+                    "parkingProhibited",
+                    "oneWay"
+                ]
+            },
+            "PeriodRecurrenceTypeEnum": {
+                "type": "string",
+                "enum": [
+                    "everyDay",
+                    "certainDays"
+                ]
+            },
+            "SaveTimeSlotDTO": {
+                "properties": {
+                    "startTime": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "endTime": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                },
+                "type": "object"
+            },
+            "SaveDailyRangeDTO": {
+                "properties": {
+                    "recurrenceType": {
+                        "nullable": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/PeriodRecurrenceTypeEnum"
+                            }
+                        ]
+                    },
+                    "applicableDays": {
+                        "oneOf": [
+                            {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                }
+                            },
+                            {
+                                "type": "object",
+                                "additionalProperties": {
+                                    "type": "string"
+                                }
+                            }
+                        ],
+                        "default": []
+                    }
+                },
+                "type": "object"
+            },
+            "SavePeriodDTO": {
+                "properties": {
+                    "startDate": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "startTime": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "endDate": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "endTime": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "recurrenceType": {
+                        "nullable": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/PeriodRecurrenceTypeEnum"
+                            }
+                        ]
+                    },
+                    "isPermanent": {
+                        "type": "boolean",
+                        "nullable": true,
+                        "default": false
+                    },
+                    "isPublicHolidaysExcluded": {
+                        "type": "boolean",
+                        "nullable": true,
+                        "default": false
+                    },
+                    "timeSlots": {
+                        "nullable": true,
+                        "oneOf": [
+                            {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/components/schemas/SaveTimeSlotDTO"
+                                }
+                            },
+                            {
+                                "type": "object",
+                                "additionalProperties": {
+                                    "$ref": "#/components/schemas/SaveTimeSlotDTO"
+                                }
+                            }
+                        ],
+                        "default": []
+                    },
+                    "dailyRange": {
+                        "nullable": true,
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/SaveDailyRangeDTO"
                             }
                         ]
                     }
