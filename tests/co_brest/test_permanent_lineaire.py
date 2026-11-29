@@ -7,10 +7,10 @@ import pytest
 
 from integrations.co_brest.integration import Integration
 from integrations.co_brest.permanent_lineaire.data_source_integration import (
-    ONE_DIRECTION,
-    ONE_WAY_STREET,
+    ONE_WAY_MULTILINE,
     PEDESTRIANS_OR_CYCLES,
     DataSourceIntegration,
+    compute_direction,
     compute_period_fields,
     compute_regulation_fields,
 )
@@ -146,6 +146,8 @@ def test_compute_location_fields():
         {
             "LIBCO": ["Commune A", "Commune B"],
             "LIBRU": ["Rue 1", "Rue 2"],
+            "DESCRIPTIF": ["Limitation Vitesse"] * 2,
+            "SENS": [0, 0],
             "geometry": [
                 "POINT (150000 6850000)",  # Lambert 93, Brest area
                 "LINESTRING (150000 6850000, 150100 6850100)",
@@ -181,6 +183,8 @@ def test_compute_location_fields_filters_null_geometry():
         {
             "LIBCO": ["Commune A", "Commune B", "Commune C"],
             "LIBRU": ["Rue 1", "Rue 2", "Rue 3"],
+            "DESCRIPTIF": ["Limitation Vitesse"] * 3,
+            "SENS": [0, 0, 0],
             "geometry": [
                 "POINT (150000 6850000)",  # Lambert 93
                 None,
@@ -215,7 +219,11 @@ def test_compute_regulation_fields(data_source):
     assert "regulation_other_category_text" in result.columns
     assert "regulation_document_url" in result.columns
 
-    assert result["regulation_identifier"].to_list() == ["REG001-0", "REG001-0", "REG002-0"]
+    assert result["regulation_identifier"].to_list() == [
+        "BR-PL-REG001",
+        "BR-PL-REG001",
+        "BR-PL-REG002",
+    ]
     assert result["regulation_title"][0] == "Limitation Vitesse – Rue A"
     assert result["regulation_title"][1] == "Limitation Vitesse – Rue A"
     assert result["regulation_title"][2] == "Stationnement interdit – Rue C"
@@ -301,6 +309,7 @@ def test_discard_misleading_rows():
     columns = ["NOARR", "DESCRIPTIF", "SENS", "CONDITION", "DESCR", "POIDS", "HAUTEUR"]
     rows = [
         ("undirected", "Limitation Vitesse", None, None, None, 0.0, 0.0),
+        ("unknown-sens", "Limitation Vitesse", 2, None, None, 0.0, 0.0),
         ("unread-note", "Stationnement interdit", 0, None, "en épis", 0.0, 0.0),
         (
             "local-access-and-more",
@@ -521,24 +530,32 @@ def test_bans_on_pedestrians_or_cycles_are_left_out():
     assert result.frame["DESCRIPTIF"].to_list() == ["Interdit aux cyclomoteurs"]
 
 
-def test_a_restriction_holding_one_way_only_is_left_out():
+def test_sens_one_holds_along_the_line_and_a_one_way_ban_the_other_way():
+    """A one-way street is drawn the way traffic may go, whatever SENS says."""
     df = pl.DataFrame(
         {
-            "NOARR": ["both-ways", "one-direction", "other-direction", "undirected"],
-            "SENS": [0, 1, 2, None],
+            "DESCRIPTIF": ["Limitation Vitesse", "Limitation Vitesse"]
+            + ["Sens interdit / Sens unique"] * 2,
+            "SENS": [0, 1, 0, 1],
         }
     )
-    result = apply_rules(df, [ONE_DIRECTION])
-    # A missing SENS is left to `discard_misleading_rows`.
-    assert result.frame["NOARR"].to_list() == ["both-ways", "undirected"]
+    assert df.select(compute_direction().alias("d"))["d"].to_list() == [
+        "BOTH",
+        "A_TO_B",
+        "B_TO_A",
+        "B_TO_A",
+    ]
 
 
-def test_a_one_way_street_is_left_out_whatever_sens_says():
+def test_a_one_way_line_in_several_pieces_is_left_out():
+    multi = '{"type": "MultiLineString", "coordinates": []}'
+    line = '{"type": "LineString", "coordinates": []}'
     df = pl.DataFrame(
         {
-            "DESCRIPTIF": ["Sens interdit / Sens unique", "Interdit dans les 2 sens"],
-            "SENS": [0, 0],
+            "NOARR": ["one-way-multi", "both-ways-multi", "one-way-line"],
+            "location_direction": ["A_TO_B", "BOTH", "B_TO_A"],
+            "location_geometry": [multi, multi, line],
         }
     )
-    result = apply_rules(df, [ONE_WAY_STREET])
-    assert result.frame["DESCRIPTIF"].to_list() == ["Interdit dans les 2 sens"]
+    result = apply_rules(df, [ONE_WAY_MULTILINE])
+    assert result.frame["NOARR"].to_list() == ["both-ways-multi", "one-way-line"]
