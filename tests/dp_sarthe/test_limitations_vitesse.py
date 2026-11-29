@@ -1,264 +1,108 @@
-"""Tests for Sarthe preprocessing."""
+"""Sarthe speed limits: one regulation per stretch, oriented by its side."""
+
+import hashlib
+from types import SimpleNamespace
 
 import polars as pl
 import pytest
 
-from integrations.dp_sarthe.integration import Integration
 from integrations.dp_sarthe.limitations_vitesse.data_source_integration import (
     DataSourceIntegration,
+    compute_location_fields,
+    compute_measure_fields,
+    compute_regulation_fields,
 )
 from integrations.dp_sarthe.limitations_vitesse.schema import SartheRawDataSchema
 
-
-@pytest.fixture
-def raw_data():
-    df = pl.read_csv("tests/dp_sarthe/limitations_vitesse.csv")
-    # The fixture CSV carries a leading index column.
-    if df.columns[0] in ["", "column_1"] or df.columns[0].isdigit():
-        df = df.drop(df.columns[0])
-    return df
+LINE = '{"type": "LineString", "coordinates": [[0.2, 47.9], [0.3, 47.9]]}'
+OTHER_LINE = '{"type": "LineString", "coordinates": [[0.2, 47.8], [0.3, 47.8]]}'
 
 
 @pytest.fixture
-def integration():
-    return Integration.from_organization("dp_sarthe")
+def data_source():
+    return DataSourceIntegration(SimpleNamespace(organization="dp_sarthe"), client=None)  # type: ignore[arg-type]
 
 
-@pytest.fixture
-def data_source(integration):
-    return DataSourceIntegration(integration.organization_settings, integration.client)
+def raw(*rows: tuple) -> pl.DataFrame:
+    """(VITESSE, loc_txt, longueur, geo_shape) rows, as the export gives them: text."""
+    return pl.DataFrame(
+        rows, schema=["VITESSE", "loc_txt", "longueur", "geo_shape"], orient="row"
+    ).cast(pl.String)
 
 
-def test_validate_raw_data(data_source, raw_data):
-    validated = data_source.validate_raw_data(raw_data)
+def test_the_fixture_validates(data_source):
+    fixture = pl.read_csv("tests/dp_sarthe/limitations_vitesse.csv")
 
-    expected_columns = set(SartheRawDataSchema.to_schema().columns.keys())
-    assert set(validated.columns) == expected_columns
+    validated = data_source.validate_raw_data(fixture)
+
+    assert set(validated.columns) == set(SartheRawDataSchema.to_schema().columns)
     assert validated.height > 0
 
 
-def test_preprocess_is_identity(data_source, raw_data):
-    schema_columns = list(SartheRawDataSchema.to_schema().columns.keys())
-    df = raw_data.select(schema_columns)
-
-    preprocessed = data_source.preprocess_raw_data(df)
-
-    assert preprocessed.columns == df.columns
-    assert preprocessed.height == df.height
-
-
-def test_compute_start_date_uses_annee():
-    from integrations.dp_sarthe.limitations_vitesse.data_source_integration import (
-        compute_start_date,
+def test_only_a_speed_in_its_range_is_kept():
+    df = compute_measure_fields(
+        pl.DataFrame({"VITESSE": ["50", " 130 ", "90.0", "70 PL", "7.5", "0", None, "-10", "150"]})
     )
 
-    df = pl.DataFrame(
-        {
-            "annee": [2023.0, 2024.0],
-            "date_modif": ["2023-05-15T10:00:00Z", "2024-08-20T14:30:00Z"],
-        }
+    assert df["measure_max_speed"].dtype == pl.Int64
+    assert df["measure_max_speed"].to_list() == [50, 130, 90]
+    assert df["measure_type_"].unique().to_list() == ["speedLimitation"]
+
+
+@pytest.mark.parametrize(
+    "loc_txt, direction",
+    [
+        ("72_D0304 : Du 45+633 au 45+850 côté : Droite", "A_TO_B"),
+        ("72_D0304 : Du 45+633 au 45+850 côté : Gauche", "B_TO_A"),
+        ("72_D0304 : Du 45+633 au 45+850 côté : Non", "BOTH"),
+        ("72_D0297 : Du 0+102 au 0+310 côté : Non latéralisé", "BOTH"),
+        (None, "BOTH"),
+    ],
+)
+def test_the_side_of_the_road_is_the_direction_along_the_line(loc_txt, direction):
+    df = compute_location_fields(raw(("50", loc_txt, "100", LINE)))
+
+    assert df["location_direction"].to_list() == [direction]
+    assert df["location_road_type"].to_list() == ["rawGeoJSON"]
+    assert df["location_geometry"].to_list() == [LINE]
+
+
+def test_the_identifier_hashes_the_stretch_as_the_regulations_already_published():
+    loc_txt = "72_D0248 : Du 2+88 au 2+387 côté : Droite"
+    df = compute_location_fields(compute_measure_fields(raw(("50", loc_txt, "299", LINE))))
+
+    identifier = compute_regulation_fields(df)["regulation_identifier"].to_list()
+
+    expected = hashlib.md5(f"{loc_txt}|50|299.0".encode()).hexdigest()
+    assert identifier == [f"SA-LV-{expected}"]
+
+
+def test_a_copy_is_dropped_and_two_stretches_sharing_an_identifier_are_both_dropped():
+    df = compute_location_fields(
+        compute_measure_fields(
+            raw(
+                ("50", "72_D0001 : Du 1+0 au 2+0 côté : Non", "100", LINE),
+                ("50", "72_D0001 : Du 1+0 au 2+0 côté : Non", "100", LINE),
+                ("70", "72_D0002 : Du 1+0 au 2+0 côté : Non", "100", LINE),
+                ("70", "72_D0002 : Du 1+0 au 2+0 côté : Non", "100", OTHER_LINE),
+            )
+        )
     )
 
-    result = compute_start_date(df)
+    result = compute_regulation_fields(df)
 
-    assert result["period_start_date"][0] == "2023-01-01T00:00:00+01:00"
-    assert result["period_start_date"][1] == "2024-01-01T00:00:00+01:00"
-
-
-def test_compute_start_date_falls_back_to_date_modif():
-    from integrations.dp_sarthe.limitations_vitesse.data_source_integration import (
-        compute_start_date,
-    )
-
-    df = pl.DataFrame(
-        {
-            "annee": [None, 2024.0],
-            "date_modif": ["2023-05-15T10:00:00Z", "2024-08-20T14:30:00Z"],
-        }
-    )
-
-    result = compute_start_date(df)
-
-    assert result["period_start_date"][0] == "2023-05-15T00:00:00+02:00"
-    assert result["period_start_date"][1] == "2024-01-01T00:00:00+01:00"
+    assert result["location_label"].to_list() == ["72_D0001 : Du 1+0 au 2+0 côté : Non"]
 
 
-def test_compute_start_date_creates_all_period_fields():
-    from integrations.dp_sarthe.limitations_vitesse.data_source_integration import (
-        compute_start_date,
-    )
+def test_a_stretch_signposted_on_one_side_is_published_that_way_with_no_start_date(
+    data_source,
+):
+    loc_txt = "72_D0302 : Du 23+245 au 23+585 côté : Gauche"
 
-    df = pl.DataFrame(
-        {
-            "annee": [2023.0],
-            "date_modif": ["2023-05-15T10:00:00Z"],
-        }
-    )
+    df = data_source.compute_clean_data(raw(("70", loc_txt, "340", LINE), ("90", None, "5", None)))
 
-    result = compute_start_date(df)
-
-    assert "period_start_date" in result.columns
-    assert "period_end_date" in result.columns
-    # start_time / end_time are derived in payloads.build_period, not carried by the rows.
-    assert "period_start_time" not in result.columns
-    assert "period_end_time" not in result.columns
-    assert "period_recurrence_type" in result.columns
-    assert "period_is_permanent" in result.columns
-
-    assert result["period_recurrence_type"][0] == "everyDay"
-    assert result["period_is_permanent"][0] is True
-    assert result["period_end_date"][0] is None
-
-
-def test_compute_location_fields():
-    from api.dia_log_client.models import RoadTypeEnum
-    from integrations.dp_sarthe.limitations_vitesse.data_source_integration import (
-        compute_location_fields,
-    )
-
-    df = pl.DataFrame(
-        {
-            "loc_txt": ["Route de Paris", None, ""],
-            "title": ["Title 1", "Title 2", "Title 3"],
-            "geo_shape": [
-                '{"type": "Point", "coordinates": [0, 0]}',
-                '{"type": "LineString"}',
-                '{"type": "Polygon"}',
-            ],
-        }
-    )
-
-    result = compute_location_fields(df)
-
-    assert "location_road_type" in result.columns
-    assert "location_label" in result.columns
-    assert "location_geometry" in result.columns
-
-    assert result["location_road_type"][0] == RoadTypeEnum.RAWGEOJSON.value
-    assert result["location_road_type"][1] == RoadTypeEnum.RAWGEOJSON.value
-    assert result["location_road_type"][2] == RoadTypeEnum.RAWGEOJSON.value
-
-    assert result["location_label"][0] == "Route de Paris"
-    assert result["location_label"][1] == "Title 2"
-    assert result["location_label"][2] == "Title 3"
-
-    assert result["location_geometry"][0] == '{"type": "Point", "coordinates": [0, 0]}'
-
-
-def test_compute_location_fields_filters_null_geometry():
-    from integrations.dp_sarthe.limitations_vitesse.data_source_integration import (
-        compute_location_fields,
-    )
-
-    df = pl.DataFrame(
-        {
-            "loc_txt": ["Route 1", "Route 2", "Route 3"],
-            "title": ["Title 1", "Title 2", "Title 3"],
-            "geo_shape": ['{"type": "Point"}', None, '{"type": "LineString"}'],
-        }
-    )
-
-    result = compute_location_fields(df)
-
-    assert result.height == 2
-    assert result["location_label"].to_list() == ["Route 1", "Route 3"]
-
-
-def test_compute_regulation_fields(data_source):
-    df = pl.DataFrame(
-        {
-            "loc_txt": ["Route A", "Route B"],
-            "measure_max_speed": [50, 30],
-            "longueur": [100, 200],
-            "title": ["Speed limit 50", "Speed limit 30"],
-        }
-    )
-
-    result = data_source.compute_regulation_fields(df)
-
-    assert "regulation_identifier" in result.columns
-    assert "regulation_category" in result.columns
-    assert "regulation_subject" in result.columns
-    assert "regulation_title" in result.columns
-    assert "regulation_other_category_text" in result.columns
-    assert "id" in result.columns
-
-    assert result.height == 2
-    assert result["regulation_title"].to_list() == ["Speed limit 50", "Speed limit 30"]
-    assert result["regulation_other_category_text"][0] == "Limitation de vitesse"
-    assert all(len(id_val) == 32 for id_val in result["id"].to_list())  # MD5 hash is 32 chars
-
-
-def test_compute_regulation_fields_drops_duplicates(data_source):
-    df = pl.DataFrame(
-        {
-            "loc_txt": ["Route A", "Route A", "Route B"],
-            "measure_max_speed": [50, 50, 30],
-            "longueur": [100, 100, 200],  # First two will have same hash
-            "title": ["Speed limit 50", "Speed limit 50 duplicate", "Speed limit 30"],
-        }
-    )
-
-    result = data_source.compute_regulation_fields(df)
-
-    assert result.height == 1
-    assert result["regulation_title"][0] == "Speed limit 30"
-
-
-def test_compute_measure_fields():
-    from api.dia_log_client.models import MeasureTypeEnum
-    from integrations.dp_sarthe.limitations_vitesse.data_source_integration import (
-        compute_measure_fields,
-    )
-
-    df = pl.DataFrame(
-        {
-            "VITESSE": [50, 30, 90],
-        }
-    )
-
-    result = compute_measure_fields(df)
-
-    assert "measure_max_speed" in result.columns
-    assert "measure_type_" in result.columns
-    assert result.height == 3
-
-    assert result["measure_max_speed"].to_list() == [50, 30, 90]
-
-    assert all(
-        mt == MeasureTypeEnum.SPEEDLIMITATION.value for mt in result["measure_type_"].to_list()
-    )
-
-
-def test_compute_measure_fields_filters_invalid_vitesse():
-    from integrations.dp_sarthe.limitations_vitesse.data_source_integration import (
-        compute_measure_fields,
-    )
-
-    df = pl.DataFrame(
-        {
-            "VITESSE": [50, 0, None, -10, 150, 130],  # 0, None, -10, 150 are invalid; 130 is valid
-        }
-    )
-
-    result = compute_measure_fields(df)
-
-    assert result.height == 2
-    assert result["measure_max_speed"].to_list() == [50, 130]
-
-
-def test_compute_measure_fields_casts_vitesse_to_int():
-    from integrations.dp_sarthe.limitations_vitesse.data_source_integration import (
-        compute_measure_fields,
-    )
-
-    df = pl.DataFrame(
-        {
-            "VITESSE": ["50", "30", "90"],
-        }
-    )
-
-    result = compute_measure_fields(df)
-
-    assert result["measure_max_speed"].dtype == pl.Int64
-    assert result["measure_max_speed"].to_list() == [50, 30, 90]
+    assert df["location_direction"].to_list() == ["B_TO_A"]
+    assert df["regulation_title"].to_list() == [f"Limitation de vitesse à 70 km/h – {loc_txt}"]
+    assert df["period_start_date"].to_list() == [None]
+    assert df["period_is_permanent"].to_list() == [True]
+    assert (data_source.dataset_restrictions, data_source.retained_restrictions) == (2, 1)

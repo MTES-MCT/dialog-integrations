@@ -1,292 +1,95 @@
-"""Tests for Sarthe restriction gabarits preprocessing."""
+"""Sarthe gauge restrictions: one regulation per stretch, one measure per limit."""
+
+from types import SimpleNamespace
 
 import polars as pl
 import pytest
 
-from integrations.dp_sarthe.integration import Integration
 from integrations.dp_sarthe.restrictions_gabarits.data_source_integration import (
     DataSourceIntegration,
-    compute_location_fields,
-    compute_measure_fields,
-    compute_period_fields,
-    compute_vehicle_fields,
+    read_limits,
 )
 from integrations.dp_sarthe.restrictions_gabarits.schema import (
     SartheRestrictionGabaritsRawDataSchema,
 )
 
-
-@pytest.fixture
-def raw_data():
-    return pl.read_csv("tests/dp_sarthe/restrictions_gabarits.csv", separator=",")
-
-
-@pytest.fixture
-def integration():
-    return Integration.from_organization("dp_sarthe")
+LINE = '{"type": "LineString", "coordinates": [[0.2, 47.9], [0.3, 47.9]]}'
+OTHER_LINE = '{"type": "LineString", "coordinates": [[0.2, 47.8], [0.3, 47.8]]}'
+COLUMNS = ["objectid", "localisation_curviligne", "tonnage", "hauteur", "largeur", "geo_shape"]
 
 
 @pytest.fixture
-def data_source(integration):
-    return DataSourceIntegration(integration.organization_settings, integration.client)
+def data_source():
+    return DataSourceIntegration(SimpleNamespace(organization="dp_sarthe"), client=None)  # type: ignore[arg-type]
 
 
-def test_validate_raw_data(data_source, raw_data):
-    validated = data_source.validate_raw_data(raw_data)
+def raw(*rows: tuple) -> pl.DataFrame:
+    df = pl.DataFrame(rows, schema=COLUMNS, orient="row").cast(pl.String)
+    return df.with_columns(
+        pl.col("objectid").cast(pl.Int64),
+        nature=pl.lit("Interdiction 7,5t"),
+        site=pl.lit("La Flèche"),
+    )
 
-    expected_columns = set(SartheRestrictionGabaritsRawDataSchema.to_schema().columns.keys())
-    assert set(validated.columns) == expected_columns
+
+def test_the_fixture_validates(data_source):
+    fixture = pl.read_csv("tests/dp_sarthe/restrictions_gabarits.csv")
+
+    validated = data_source.validate_raw_data(fixture)
+
+    assert set(validated.columns) == set(SartheRestrictionGabaritsRawDataSchema.to_schema().columns)
     assert validated.height > 0
 
 
-def test_preprocess_is_identity(data_source, raw_data):
-    schema_columns = list(SartheRestrictionGabaritsRawDataSchema.to_schema().columns.keys())
-    df = raw_data.select(schema_columns)
-
-    preprocessed = data_source.preprocess_raw_data(df)
-
-    assert preprocessed.columns == df.columns
-    assert preprocessed.height == df.height
-
-
-def test_compute_measure_fields():
-    from api.dia_log_client.models import MeasureTypeEnum
-
-    df = pl.DataFrame(
-        {
-            "objectid": [1, 2, 3],
-            "nature": ["Test 1", "Test 2", "Test 3"],
-        }
+def test_a_limit_of_zero_or_unreadable_is_no_limit():
+    df = read_limits(
+        pl.DataFrame(
+            {"tonnage": ["7.5", "7,5", "0.0", "x"], "hauteur": [None] * 4, "largeur": ["0"] * 4}
+        )
     )
 
-    result = compute_measure_fields(df)
-
-    assert "measure_type_" in result.columns
-    assert "measure_max_speed" in result.columns
-    assert result.height == 3
-
-    assert all(mt == MeasureTypeEnum.NOENTRY.value for mt in result["measure_type_"].to_list())
-
-    assert all(speed is None for speed in result["measure_max_speed"].to_list())
+    assert df["vehicle_heavyweight_max_weight"].to_list() == [7.5, 7.5, None, None]
+    assert df["vehicle_max_width"].to_list() == [None] * 4
 
 
-def test_compute_period_fields():
-    df = pl.DataFrame(
-        {
-            "date_creation": [
-                "2024-07-11T19:27:30+01:00",
-                "2024-11-29T12:38:18+00:00",
-                "2025-01-23T10:51:06+00:00",
-            ],
-        }
+def test_each_limit_of_a_stretch_is_a_measure_of_its_regulation(data_source):
+    df = data_source.compute_clean_data(
+        raw((1, "72_D0010 : Du 1+521 au 4+977 côté : Non latéralisé", "7.5", "3.9", "0.0", LINE))
     )
 
-    result = compute_period_fields(df)
-
-    assert "period_start_date" in result.columns
-    assert "period_end_date" in result.columns
-    # start_time / end_time are derived in payloads.build_period, not carried by the rows.
-    assert "period_start_time" not in result.columns
-    assert "period_end_time" not in result.columns
-    assert "period_recurrence_type" in result.columns
-    assert "period_is_permanent" in result.columns
-
-    assert result["period_start_date"][0] == "2024-07-11T00:00:00+02:00"
-    assert result["period_start_date"][1] == "2024-11-29T00:00:00+01:00"
-    assert result["period_start_date"][2] == "2025-01-23T00:00:00+01:00"
-    assert result["period_recurrence_type"][0] == "everyDay"
-    assert result["period_is_permanent"][0] is True
+    assert df["regulation_identifier"].to_list() == ["SA-GB-1", "SA-GB-1"]
+    assert df["vehicle_heavyweight_max_weight"].to_list() == [7.5, None]
+    assert df["vehicle_max_height"].to_list() == [None, 3.9]
+    assert df["vehicle_restricted_types"].to_list() == [["heavyGoodsVehicle"], ["dimensions"]]
+    assert df["measure_type_"].unique().to_list() == ["noEntry"]
+    assert df["regulation_title"].to_list() == ["1 - Interdiction 7,5t - La Flèche"] * 2
 
 
-def test_compute_period_fields_filters_null_date_creation():
-    df = pl.DataFrame(
-        {
-            "date_creation": ["2024-07-11T19:27:30+01:00", None, "2025-01-23T10:51:06+00:00"],
-        }
+@pytest.mark.parametrize(
+    "side, direction",
+    [("Droite", "A_TO_B"), ("Gauche", "B_TO_A"), ("Non latéralisé", "BOTH")],
+)
+def test_a_restriction_signposted_on_one_side_holds_that_way_only(data_source, side, direction):
+    df = data_source.compute_clean_data(
+        raw((459, f"72_D0029 : Du 25+19 au 25+611 côté : {side}", "7.5", "0.0", "0.0", LINE))
     )
 
-    result = compute_period_fields(df)
-
-    assert result.height == 2
-    assert result["period_start_date"].to_list() == [
-        "2024-07-11T00:00:00+02:00",
-        "2025-01-23T00:00:00+01:00",
-    ]
+    assert df["location_direction"].to_list() == [direction]
+    assert df["period_start_date"].to_list() == [None]
+    assert df["period_is_permanent"].to_list() == [True]
 
 
-def test_compute_location_fields():
-    from api.dia_log_client.models import RoadTypeEnum
-
-    df = pl.DataFrame(
-        {
-            "localisation_curviligne": [
-                "72_D0010 : Du 1+521 au 4+977 côté : Non latéralisé",
-                "72_D0015 : Du 0+0 au 1+635 côté : Non latéralisé",
-            ],
-            "geo_shape": [
-                '{"type": "LineString", "coordinates": [[0.0, 0.0], [1.0, 1.0]]}',
-                '{"type": "Point", "coordinates": [0.0, 0.0]}',
-            ],
-        }
+def test_rows_without_a_limit_or_sharing_an_objectid_are_dropped(data_source):
+    df = data_source.compute_clean_data(
+        raw(
+            (1, "D1", "7.5", "0.0", "0.0", LINE),
+            (1, "D1", "7.5", "0.0", "0.0", LINE),
+            (2, "D2", "7.5", "0.0", "0.0", LINE),
+            (2, "D2", "3.5", "0.0", "0.0", OTHER_LINE),
+            (3, "D3", None, None, None, LINE),
+            (4, "D4", "3.5", "0.0", "0.0", None),
+        )
     )
 
-    result = compute_location_fields(df)
-
-    assert "location_road_type" in result.columns
-    assert "location_label" in result.columns
-    assert "location_geometry" in result.columns
-
-    assert result["location_road_type"][0] == RoadTypeEnum.RAWGEOJSON.value
-    assert result["location_road_type"][1] == RoadTypeEnum.RAWGEOJSON.value
-
-    assert result["location_label"][0] == "72_D0010 : Du 1+521 au 4+977 côté : Non latéralisé"
-    assert result["location_label"][1] == "72_D0015 : Du 0+0 au 1+635 côté : Non latéralisé"
-
-    assert (
-        result["location_geometry"][0]
-        == '{"type": "LineString", "coordinates": [[0.0, 0.0], [1.0, 1.0]]}'
-    )
-
-
-def test_compute_location_fields_filters_null_geometry():
-    df = pl.DataFrame(
-        {
-            "localisation_curviligne": ["Route 1", "Route 2", "Route 3"],
-            "geo_shape": ['{"type": "Point"}', None, '{"type": "LineString"}'],
-        }
-    )
-
-    result = compute_location_fields(df)
-
-    assert result.height == 2
-    assert result["location_label"].to_list() == ["Route 1", "Route 3"]
-
-
-def test_compute_vehicle_fields_with_tonnage():
-    """Tonnage stays in tonnes."""
-    df = pl.DataFrame(
-        {
-            "tonnage": [7.5, 3.5, 10.0],
-            "hauteur": [0.0, 0.0, 0.0],
-            "largeur": [0.0, 0.0, 0.0],
-        }
-    )
-
-    result = compute_vehicle_fields(df)
-
-    assert "vehicle_all_vehicles" in result.columns
-    assert "vehicle_heavyweight_max_weight" in result.columns
-    assert "vehicle_max_height" in result.columns
-    assert "vehicle_max_width" in result.columns
-
-    assert result["vehicle_heavyweight_max_weight"][0] == 7.5
-    assert result["vehicle_heavyweight_max_weight"][1] == 3.5
-    assert result["vehicle_heavyweight_max_weight"][2] == 10.0
-
-    assert all(not v for v in result["vehicle_all_vehicles"].to_list())
-
-
-def test_compute_vehicle_fields_with_height():
-    df = pl.DataFrame(
-        {
-            "tonnage": [5.0, 3.5],
-            "hauteur": [3.9, 3.7],
-            "largeur": [0.0, 0.0],
-        }
-    )
-
-    result = compute_vehicle_fields(df)
-
-    assert result["vehicle_max_height"][0] == 3.9
-    assert result["vehicle_max_height"][1] == 3.7
-
-    assert result["vehicle_heavyweight_max_weight"][0] == 5.0
-    assert result["vehicle_heavyweight_max_weight"][1] == 3.5
-
-    assert result["vehicle_max_width"][0] is None
-
-
-def test_compute_vehicle_fields_with_width():
-    df = pl.DataFrame(
-        {
-            "tonnage": [5.0, 3.5],
-            "hauteur": [0.0, 0.0],
-            "largeur": [2.5, 2.7],
-        }
-    )
-
-    result = compute_vehicle_fields(df)
-
-    assert result["vehicle_max_width"][0] == 2.5
-    assert result["vehicle_max_width"][1] == 2.7
-
-    assert result["vehicle_heavyweight_max_weight"][0] == 5.0
-    assert result["vehicle_heavyweight_max_weight"][1] == 3.5
-
-    assert result["vehicle_max_height"][0] is None
-
-
-def test_compute_vehicle_fields_with_restricted_types():
-    df = pl.DataFrame(
-        {
-            "tonnage": [7.5, 0.0],
-            "hauteur": [0.0, 3.9],
-            "largeur": [0.0, 0.0],
-        }
-    )
-
-    result = compute_vehicle_fields(df)
-
-    assert result.height == 2
-
-    assert "vehicle_restricted_types" in result.columns
-
-    restricted_types = result["vehicle_restricted_types"].to_list()
-    weights = result["vehicle_heavyweight_max_weight"].to_list()
-
-    assert restricted_types[0] == ["heavyGoodsVehicle"]
-    assert restricted_types[1] == ["dimensions"]
-
-    assert weights[0] == 7.5
-    assert weights[1] is None
-
-
-def test_compute_regulation_fields(data_source):
-    df = pl.DataFrame(
-        {
-            "objectid": [1, 280, 8],
-            "nature": ["Interdiction 7,5t", "Interdiction 7,5t", "Interdiction 3.5t en Transit"],
-            "site": ["La Flèche", "Beaumont", "Connerré"],
-        }
-    )
-
-    result = data_source.compute_regulation_fields(df)
-
-    assert "regulation_identifier" in result.columns
-    assert "regulation_category" in result.columns
-    assert "regulation_subject" in result.columns
-    assert "regulation_title" in result.columns
-    assert "regulation_other_category_text" in result.columns
-
-    assert result.height == 3
-    assert result["regulation_identifier"].to_list() == ["1", "280", "8"]
-    assert result["regulation_title"][0] == "1 - Interdiction 7,5t - La Flèche"
-    assert result["regulation_title"][1] == "280 - Interdiction 7,5t - Beaumont"
-    assert result["regulation_title"][2] == "8 - Interdiction 3.5t en Transit - Connerré"
-    assert result["regulation_other_category_text"][0] == "Circulation"
-
-
-def test_compute_regulation_fields_drops_duplicates(data_source):
-    df = pl.DataFrame(
-        {
-            "objectid": [1, 1, 2],
-            "nature": ["Nature A", "Nature A duplicate", "Nature B"],
-            "site": ["Site A", "Site A duplicate", "Site B"],
-        }
-    )
-
-    result = data_source.compute_regulation_fields(df)
-
-    assert result.height == 1
-    assert result["regulation_identifier"][0] == "2"
-    assert result["regulation_title"][0] == "2 - Nature B - Site B"
+    assert df["regulation_identifier"].to_list() == ["SA-GB-1"]
+    assert (data_source.dataset_restrictions, data_source.retained_restrictions) == (3, 1)

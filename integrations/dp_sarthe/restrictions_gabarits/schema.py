@@ -1,4 +1,4 @@
-"""Schema for Sarthe restriction gabarits CSV data."""
+"""Schema for Sarthe restriction gabarits CSV data: only the columns we use."""
 
 import pandera.polars as pa
 
@@ -6,24 +6,13 @@ import pandera.polars as pa
 class SartheRestrictionGabaritsRawDataSchema(pa.DataFrameModel):
     objectid: int
     localisation_curviligne: str | None = pa.Field(nullable=True)
-    communes: str | None = pa.Field(nullable=True)
-    longueur: float | None = pa.Field(nullable=True)
-    type_de_restriction: str | None = pa.Field(nullable=True)
     nature: str | None = pa.Field(nullable=True)
-    largeur: float | None = pa.Field(nullable=True)
-    tonnage: float | None = pa.Field(nullable=True)
-    hauteur: float | None = pa.Field(nullable=True)
-    arrete: str | None = pa.Field(nullable=True)
-    agglo: str | None = pa.Field(nullable=True)
-    observation: str | None = pa.Field(nullable=True)
-    atd: str | None = pa.Field(nullable=True)
     site: str | None = pa.Field(nullable=True)
-    autorisation: str | None = pa.Field(nullable=True)
-    commentaires: str | None = pa.Field(nullable=True)
-    date_creation: str | None = pa.Field(nullable=True)
-    date_modification: str | None = pa.Field(nullable=True)
+    # As text: the source reads them, 0 or an unreadable value being no limit.
+    tonnage: str | None = pa.Field(nullable=True)
+    hauteur: str | None = pa.Field(nullable=True)
+    largeur: str | None = pa.Field(nullable=True)
     geo_shape: str | None = pa.Field(nullable=True)
-    geo_point_2d: str | None = pa.Field(nullable=True)
 
     class Config(pa.DataFrameModel.Config):
         strict = False  # Allow extra columns in raw data

@@ -6,14 +6,11 @@ class SartheChantiersRoutiersSchema(pa.DataFrameModel):
     """Raw Sarthe chantiers routiers: only the columns we use."""
 
     objectid: int
-    longueur: int | None = pa.Field(nullable=True)
     loc_txt: str | None = pa.Field(nullable=True)
     date_fin: pl.Datetime(time_unit="ms", time_zone="Europe/Berlin") = pa.Field(nullable=True)  # type: ignore
     nature_trvx: str | None = pa.Field(nullable=True)
     mode_exp: str | None = pa.Field(nullable=True)
     date_debut: pl.Datetime(time_unit="ms", time_zone="Europe/Berlin") = pa.Field(nullable=True)  # type: ignore
-    geo_shape: bytes
-    geo_point_2d: bytes
 
     class Config(pa.DataFrameModel.Config):
         strict = False  # Allow extra columns in raw data
