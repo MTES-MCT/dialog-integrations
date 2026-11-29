@@ -106,6 +106,11 @@ UNEXPRESSED_QUALIFIER = (
 # No column ties a one-way street to an act (layer read on 2026-11-29): they all go to one
 # metropolitan regulation.
 ONE_WAY_KEY = "SENS_UNIQUE"
+# In a zone 30 or a zone de rencontre every road is two-way for cyclists unless the authority
+# rules otherwise (code de la route, R110-2); no column says it did, `continuitecyclablezca`
+# being filled on 300 of 37 569 segments (2026-11-29).
+ONE_WAY_CYCLES_EXEMPT_KEY = "SENS_UNIQUE_SAUF_CYCLES"
+CONTRAFLOW_CYCLING_ZONES = ("Zone 30", "Zone de rencontre")
 # Relative to the trace, where DiaLog's A is the first point.
 ONE_WAY_DIRECTIONS = {
     "Conforme": DirectionEnum.A_TO_B.value,
@@ -403,7 +408,9 @@ def compute_measure_fields(df: pl.DataFrame) -> pl.DataFrame:
         .then(pl.col("limitationvitesse").cast(pl.Int64))
         .otherwise(None)
         .alias("measure_max_speed"),
-        pl.when(is_one_way)
+        pl.when(is_one_way & in_contraflow_cycling_zone())
+        .then(pl.lit(ONE_WAY_CYCLES_EXEMPT_KEY))
+        .when(is_one_way)
         .then(pl.lit(ONE_WAY_KEY))
         .when(is_ztl)
         .then(pl.lit("ZTL"))
@@ -415,6 +422,15 @@ def compute_measure_fields(df: pl.DataFrame) -> pl.DataFrame:
         .then(dimension_signature() + pl.lit(PUBLIC_SERVICE_EXEMPTION_KEY))
         .otherwise(dimension_signature())
         .alias("measure_group_key"),
+    )
+
+
+def in_contraflow_cycling_zone() -> pl.Expr:
+    return (
+        pl.col("reglementationzca")
+        .str.strip_chars()
+        .is_in(CONTRAFLOW_CYCLING_ZONES)
+        .fill_null(False)
     )
 
 
@@ -452,6 +468,8 @@ def compute_vehicle_fields(df: pl.DataFrame) -> pl.DataFrame:
     exempted = (
         pl.when(is_ztl | is_pedestrian_area)
         .then(pl.lit([VehicleExemptedTypeEnum.DESSERTELOCALE.value]))
+        .when(pl.col("measure_group_key") == ONE_WAY_CYCLES_EXEMPT_KEY)
+        .then(pl.lit([VehicleExemptedTypeEnum.BICYCLE.value]))
         .when(exempts_public_services())
         .then(pl.lit([VehicleExemptedTypeEnum.OTHER.value]))
         .otherwise(None)
@@ -615,6 +633,8 @@ def regulation_title() -> pl.Expr:
         .then(pl.lit("Aire piétonne – Métropole de Lyon"))
         .when(pl.col("measure_group_key") == pl.lit(ONE_WAY_KEY))
         .then(pl.lit("Sens uniques – Métropole de Lyon"))
+        .when(pl.col("measure_group_key") == pl.lit(ONE_WAY_CYCLES_EXEMPT_KEY))
+        .then(pl.lit("Sens uniques, sauf cycles – Métropole de Lyon"))
         .when(pl.col("measure_group_key") == pl.lit("ZTL"))
         .then(pl.lit("Zone à trafic limité, sauf desserte locale – Métropole de Lyon"))
         .when(pl.col("measure_group_key").str.ends_with(PUBLIC_SERVICE_EXEMPTION_KEY))

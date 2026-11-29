@@ -742,7 +742,7 @@ def one_way_regulation(clean: pl.DataFrame):
     return next(
         r
         for r in integration.create_regulations(clean, DataSourceIntegration)
-        if r.identifier == "MGL-CT-SENS_UNIQUE"
+        if str(r.identifier).startswith("MGL-CT-SENS_UNIQUE")
     )
 
 
@@ -753,13 +753,28 @@ def test_a_two_way_street_publishes_no_one_way_measure(clean_data):
 
 @pytest.mark.parametrize("sens, direction", [("Conforme", "A_TO_B"), ("Inverse", "B_TO_A")])
 def test_a_one_way_street_is_a_one_way_measure_along_its_trace(sens, direction):
-    clean = clean_with(senscirculation=sens)
+    clean = clean_with(senscirculation=sens, reglementationzca=None)
     one_way = clean.filter(pl.col("measure_type_") == "oneWay")
 
     assert one_way["location_direction"].to_list() == [direction]
     assert one_way["vehicle_all_vehicles"].to_list() == [True]
+    assert one_way["vehicle_exempted_types"].to_list() == [None]
     assert one_way["period_is_permanent"].to_list() == [True]
     assert one_way["regulation_title"].to_list() == ["Sens uniques – Métropole de Lyon"]
+
+
+@pytest.mark.parametrize("zone", ["Zone 30", "Zone de rencontre"])
+def test_a_one_way_street_of_a_traffic_calmed_zone_stays_open_to_cycles_both_ways(zone):
+    """Without the exemption, the measure would bar the contraflow cycling the law opens."""
+    clean = clean_with(senscirculation="Conforme", reglementationzca=zone)
+    one_way = clean.filter(pl.col("measure_type_") == "oneWay")
+
+    assert one_way["vehicle_all_vehicles"].to_list() == [True]
+    assert one_way["vehicle_exempted_types"].to_list() == [["bicycle"]]
+    assert one_way["regulation_identifier"].to_list() == ["MGL-CT-SENS_UNIQUE_SAUF_CYCLES"]
+    assert one_way["regulation_title"].to_list() == [
+        "Sens uniques, sauf cycles – Métropole de Lyon"
+    ]
 
 
 def test_the_other_measures_of_a_one_way_street_keep_no_direction():
@@ -772,7 +787,11 @@ def test_the_other_measures_of_a_one_way_street_keep_no_direction():
 
 def test_a_one_way_street_stays_out_of_the_order_its_text_cites():
     """The order is the speed zone's: it would gain a measure it never decided."""
-    clean = clean_with(senscirculation="Conforme", precisionreglementation="Arrêté n°2025-999")
+    clean = clean_with(
+        senscirculation="Conforme",
+        precisionreglementation="Arrêté n°2025-999",
+        reglementationzca=None,
+    )
 
     by_key = dict(clean.select("measure_group_key", "regulation_identifier").iter_rows())
     assert by_key == {
