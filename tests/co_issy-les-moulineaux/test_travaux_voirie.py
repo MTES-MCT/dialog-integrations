@@ -132,7 +132,7 @@ def test_types_reserves_aux_troncons_ecartes(clean_data):
 
 def test_mesure_sans_date_de_fin_ecartee(clean_data):
     """A measure with no end would stay active forever: nothing closes it afterwards."""
-    assert "ACP/2026/004" not in set(clean_data["regulation_identifier"])
+    assert "ISSY-TV-ACP-2026-004" not in set(clean_data["regulation_identifier"])
     assert None not in set(clean_data["period_end_date"])
 
 
@@ -192,7 +192,7 @@ def test_regroupement_en_un_arrete_multi_mesures(clean_data):
 
     assert len(regulations) == 1
     regulation = regulations[0]
-    assert regulation.identifier == "ACP/2026/001"
+    assert regulation.identifier == "ISSY-TV-ACP-2026-001"
     measures = list(regulation.measures or [])
     assert len(measures) == 2
     # Both streets of the arrete are kept, one per measure.
@@ -204,3 +204,27 @@ def test_regroupement_en_un_arrete_multi_mesures(clean_data):
         "RUE ERNEST RENAN - Issy-les-Moulineaux",
         "RUE SEVERINE - Issy-les-Moulineaux",
     }
+
+
+def test_identifiant_sans_barre_sous_le_prefixe(clean_data):
+    """A closure reads the regulation back by its identifier in the URL path: no "/"."""
+    module = _load_module()
+    identifiers = set(clean_data["regulation_identifier"])
+
+    assert identifiers == {"ISSY-TV-ACP-2026-001"}
+    for identifier in identifiers:
+        assert identifier.startswith(module.IDENTIFIER_PREFIX)
+        assert "/" not in identifier
+
+
+def test_prefixe_de_source_sous_celui_de_l_organisation():
+    """Closures are bounded to the organization prefix: the source must sit inside it."""
+    module = _load_module()
+    spec = importlib.util.find_spec("integrations.co_issy-les-moulineaux.integration")
+    integration = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(integration)  # type: ignore[union-attr]
+
+    assert module.DataSourceIntegration.identifier_prefix.startswith(
+        integration.Integration.identifier_prefix
+    )
+    assert not integration.Integration.legacy_additive
