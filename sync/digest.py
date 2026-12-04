@@ -19,12 +19,21 @@ VOLATILE_PERIOD_FIELDS = ("startTime", "endTime")
 # Plain JSON, so a field-by-field diff can be rendered from two snapshots alone.
 Digest = dict[str, Any]
 
+# Fields the client now sends at their default value: the spec of 2026-12-04 gives
+# `isPublicHolidaysExcluded` a default of false, so every period carries it, where the
+# snapshots written before do not. At its default, the field means the same as no field.
+DEFAULTED_FIELDS = {"isPublicHolidaysExcluded": False}
 
-def _without_empty_lists(value: Any) -> Any:
+
+def _is_default(key: str, value: Any) -> bool:
+    return value == [] or (key in DEFAULTED_FIELDS and value == DEFAULTED_FIELDS[key])
+
+
+def without_defaults(value: Any) -> Any:
     if isinstance(value, Mapping):
-        return {k: _without_empty_lists(v) for k, v in value.items() if v != []}
+        return {k: without_defaults(v) for k, v in value.items() if not _is_default(k, v)}
     if isinstance(value, list):
-        return [_without_empty_lists(v) for v in value]
+        return [without_defaults(v) for v in value]
     return value
 
 
@@ -37,13 +46,15 @@ def compute_regulation_digest(regulation: PostApiRegulationsAddBody) -> Digest:
 
 
 def fingerprint(digest: Digest) -> str:
-    """Stable hash of a digest: canonical JSON, sorted keys, empty lists dropped.
+    """Stable hash of a digest: canonical JSON, sorted keys, empty lists and defaulted fields
+    dropped.
 
-    An empty list means the same as an absent key (`timeSlots: []`): dropping them keeps an
-    older snapshot without that key from reading as a change of every regulation.
+    An empty list or a field at its default means the same as an absent key (`timeSlots: []`,
+    `isPublicHolidaysExcluded: false`): dropping them keeps an older snapshot without that key
+    from reading as a change of every regulation.
     """
     canonical = json.dumps(
-        _without_empty_lists(digest),
+        without_defaults(digest),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,

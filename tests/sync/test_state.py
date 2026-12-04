@@ -19,6 +19,29 @@ def test_an_empty_time_slot_list_is_the_same_as_none_at_all():
     )
 
 
+def test_holidays_not_excluded_is_the_same_as_a_snapshot_without_the_field():
+    # Snapshots written before the 2026-12-04 spec have no such key; the client now sends
+    # it at its default on every period.
+    old_snapshot = compute_regulation_digest(build_regulation("A-1"))
+    for period in old_snapshot["measures"][0]["periods"]:
+        period.pop("isPublicHolidaysExcluded", None)
+    today = build_regulation("A-1")
+    today.measures[0].periods[0].is_public_holidays_excluded = False  # type: ignore[index]
+
+    assert fingerprint(old_snapshot) == fingerprint(compute_regulation_digest(today))
+
+
+def test_holidays_excluded_changes_the_fingerprint():
+    before = build_regulation("A-1")
+    before.measures[0].periods[0].is_public_holidays_excluded = False  # type: ignore[index]
+    after = build_regulation("A-1")
+    after.measures[0].periods[0].is_public_holidays_excluded = True  # type: ignore[index]
+
+    assert fingerprint(compute_regulation_digest(before)) != fingerprint(
+        compute_regulation_digest(after)
+    )
+
+
 def test_a_changed_speed_changes_the_fingerprint():
     before = compute_regulation_digest(build_regulation("A-1", max_speed=50))
     after = compute_regulation_digest(build_regulation("A-1", max_speed=30))

@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from sync.digest import Digest
+from sync.digest import Digest, without_defaults
 from sync.plan import CLOSE, CREATE, DELETE, UPDATE, Batch, ReconciliationPlan
 
 # Beyond that, only the head of the list is printed: the report has to stay readable
@@ -79,8 +79,9 @@ def diff_digests(old: Any, new: Any, path: str = "") -> list[tuple[str, Any, Any
 
 
 def format_diff(identifier: str, old: Digest, new: Digest) -> list[str]:
-    """Human-readable lines describing what changed in one regulation."""
-    differences = diff_digests(old, new)
+    """Human-readable lines describing what changed in one regulation, read as the
+    fingerprint reads it: a field at its default is no difference."""
+    differences = diff_digests(without_defaults(old), without_defaults(new))
     if not differences:
         return [f"  {identifier} : aucune différence lisible dans le digest"]
 
