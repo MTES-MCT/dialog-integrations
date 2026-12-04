@@ -115,6 +115,21 @@ def test_process_env_wins_over_files(isolated_cwd, monkeypatch):
     assert settings.client_id == "shared-id"
 
 
+def test_without_a_file_the_identity_is_labelled_ci(isolated_cwd, monkeypatch):
+    """The CI reads no file: its runs said "dev" in the logs and the report."""
+    monkeypatch.setenv("DIALOG_BASE_URL", "https://ci.example")
+    monkeypatch.setenv("DIALOG_CLIENT_ID", "ci-id")
+    monkeypatch.setenv("DIALOG_CLIENT_SECRET", "ci-secret")
+
+    assert OrganizationSettings.from_env("co_maville", env="dev").env == "ci"
+
+
+def test_with_a_file_the_label_is_the_env(isolated_cwd):
+    (isolated_cwd / ".env.co_maville.dev").write_text(ORG_ONLY)
+
+    assert OrganizationSettings.from_env("co_maville", env="dev").env == "dev"
+
+
 def test_no_file_leaks_between_organizations(isolated_cwd):
     """An organization without a file does not inherit the previous one's."""
     (isolated_cwd / ".env.co_maville.dev").write_text(ORG_ONLY)

@@ -68,6 +68,8 @@ class Settings(BaseSettings):
         # `_env_file`, not `self.model_config`: the config is shared at class level and
         # would leak one organization's file into the next.
         super().__init__(_env_file=env_files or None, **data)
+        # Without a file the identity is the CI's: `env` then names no file and says nothing.
+        self.from_ci = not env_files
 
 
 class OrganizationSettings:
@@ -85,7 +87,7 @@ class OrganizationSettings:
     env: str = "dev"
 
     def __init__(self, settings: Settings, organization: str, env: str = "dev"):
-        self.env = env
+        self.env = "ci" if getattr(settings, "from_ci", False) else env
         self.organization = organization
         self.base_url = settings.base_url
         self.client_id = settings.client_id
