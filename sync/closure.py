@@ -180,12 +180,17 @@ def _location_from_read(location: Mapping[str, Any]) -> dict:
     geometry DiaLog computed for them.
 
     `PUT` answers 500 on a zone. A named street is read without the city code, direction
-    and bound types the write needs (staging, 2026-10-19), and would be geocoded again."""
+    and bound types the write needs (staging, 2026-10-19), and would be geocoded again.
+    A drawn line keeps the direction it is read with (sandbox, 2026-12-04), so a one-way
+    line is closed one way rather than deleted."""
     road_type = location.get("roadType")
     geometry = location.get("geometry")
     if road_type == ROAD_TYPE_RAW_GEOJSON:
-        label = (location.get("rawGeoJSON") or {}).get("label")
-        return {"roadType": road_type, "rawGeoJSON": {"label": label, "geometry": geometry}}
+        drawn = location.get("rawGeoJSON") or {}
+        rebuilt = {"label": drawn.get("label"), "geometry": geometry}
+        if drawn.get("direction") not in (None, "BOTH"):
+            rebuilt["direction"] = drawn["direction"]
+        return {"roadType": road_type, "rawGeoJSON": rebuilt}
     if road_type == ROAD_TYPE_ZONE:
         label = (location.get("zone") or {}).get("label")
         if not geometry:

@@ -303,11 +303,32 @@ def test_is_ended_reads_the_snapshot_digest():
 
 
 def test_a_one_way_measure_read_back_without_its_direction_cannot_be_closed():
-    # A drawn line comes back without `direction`; `oneWay` is refused without one.
+    # The READ fixture's line has no `direction`; `oneWay` is refused without one.
     read = {**READ, "measures": [{**READ["measures"][0], "type": "oneWay"}]}
 
     with pytest.raises(ClosureNotRebuildable):
         save_payload_from_read(read)
+
+
+def test_a_drawn_line_keeps_the_direction_it_is_read_with():
+    location = READ["measures"][0]["locations"][0]
+    drawn = {**location, "rawGeoJSON": {**location["rawGeoJSON"], "direction": "B_TO_A"}}
+    measure = {**READ["measures"][0], "type": "oneWay", "locations": [drawn]}
+
+    payload = save_payload_from_read({**READ, "measures": [measure]})
+
+    assert payload["measures"][0]["locations"][0]["rawGeoJSON"]["direction"] == "B_TO_A"
+
+
+def test_a_drawn_line_read_both_ways_is_sent_back_without_direction():
+    location = READ["measures"][0]["locations"][0]
+    drawn = {**location, "rawGeoJSON": {**location["rawGeoJSON"], "direction": "BOTH"}}
+
+    payload = save_payload_from_read(
+        {**READ, "measures": [{**READ["measures"][0], "locations": [drawn]}]}
+    )
+
+    assert "direction" not in payload["measures"][0]["locations"][0]["rawGeoJSON"]
 
 
 def test_a_one_way_measure_on_a_numbered_road_keeps_its_direction():
