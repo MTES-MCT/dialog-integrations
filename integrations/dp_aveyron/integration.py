@@ -17,7 +17,9 @@ class Integration(BaseIntegration):
     # of updates or deletions is held for review. Permanent regulations: deleted, not closed.
     update_changed = True
     delete_missing = True
-    max_updates_per_run = 5
+    # 200 for the one-way and heavy-vehicle rewrite (~130 updates, 2026-12); back to a
+    # lower cap once it has run.
+    max_updates_per_run = 200
     max_deletions_per_run = 5
 
     data_sources = [
