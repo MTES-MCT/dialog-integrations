@@ -3,7 +3,7 @@
 import gzip
 import json
 
-from api.dia_log_client.models import SaveVehicleSetDTO
+from api.dia_log_client.models import DirectionEnum, SaveVehicleSetDTO
 from sync.digest import compute_regulation_digest, fingerprint
 from sync.snapshot import SnapshotStore, state_dir
 from tests.sync_fixtures import build_regulation, geometry
@@ -47,6 +47,19 @@ def test_a_moved_geometry_changes_the_fingerprint():
     )
 
     assert fingerprint(before) != fingerprint(after)
+
+
+def test_a_drawn_line_turned_one_way_changes_the_fingerprint_and_both_ways_does_not():
+    """Both ways is the API default: lines already sent keep their digest."""
+
+    def with_direction(direction):
+        regulation = build_regulation("A-1")
+        regulation.measures[0].locations[0].raw_geo_json.direction = direction  # type: ignore
+        return fingerprint(compute_regulation_digest(regulation))
+
+    unset = fingerprint(compute_regulation_digest(build_regulation("A-1")))
+    assert with_direction(DirectionEnum.BOTH) == unset
+    assert with_direction(DirectionEnum.B_TO_A) != unset
 
 
 def test_a_changed_vehicle_set_changes_the_fingerprint():

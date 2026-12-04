@@ -98,6 +98,9 @@ def _digest_location(location: Any) -> Digest:
                 "label": drawn.get("label"),
                 "geometry": _digest_geometry(drawn.get("geometry")),
             }
+            # Only one way: a both-ways line keeps the digest it always had.
+            if drawn.get("direction") not in (None, "BOTH"):
+                digest[key]["direction"] = drawn["direction"]
     return digest
 
 

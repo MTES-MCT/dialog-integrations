@@ -1,6 +1,6 @@
 # Synchronisation : créer, mettre à jour, clore, supprimer
 
-Sans réglage, la pipeline serait **additive** : elle créerait les arrêtés absents de DiaLog, sans rien mettre à jour ni toucher à ce qui a disparu de la source. Ce n'est plus permis par omission : une organisation déclare un `identifier_prefix`, ou `legacy_additive = True` pour dire qu'elle ne fait qu'ajouter (Brest, Sarthe, Issy, Rennes, intégrées avant les préfixes) ; sinon l'exécution refuse de démarrer. Une organisation active les autres opérations en surchargeant des attributs de classe dans son `integration.py` :
+Sans réglage, la pipeline serait **additive** : elle créerait les arrêtés absents de DiaLog, sans rien mettre à jour ni toucher à ce qui a disparu de la source. Ce n'est plus permis par omission : une organisation déclare un `identifier_prefix`, ou `legacy_additive = True` pour dire qu'elle ne fait qu'ajouter (Sarthe, Issy, Rennes, intégrées avant les préfixes) ; sinon l'exécution refuse de démarrer. Une organisation active les autres opérations en surchargeant des attributs de classe dans son `integration.py` :
 
 ```python
 class Integration(BaseIntegration):
