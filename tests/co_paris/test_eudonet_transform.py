@@ -421,11 +421,11 @@ def located(row: dict[str, Any]) -> pl.DataFrame:
 
 
 @pytest.mark.parametrize("to_complement", ["jusqu'à", "vers"])
-def test_a_one_way_street_from_a_to_b_forbids_entry_from_b_to_a(to_complement):
+def test_a_one_way_street_from_a_to_b_goes_one_way_from_a_to_b(to_complement):
     """« Un sens unique est institué rue Blanche, depuis rue Pigalle jusqu'à rue Saint-Lazare »."""
     out = orient_one_way_streets(located(one_way_section(l_to_number_complement=to_complement)))
-    assert out["measure_type_"].to_list() == [MeasureTypeEnum.NOENTRY.value]
-    assert out["location_direction"].to_list() == ["B_TO_A"]
+    assert out["measure_type_"].to_list() == [MeasureTypeEnum.ONEWAY.value]
+    assert out["location_direction"].to_list() == ["A_TO_B"]
     assert out["location_from_road_name"].to_list() == ["Rue Jean-Baptiste Pigalle"]
 
 
@@ -1182,7 +1182,8 @@ def test_the_funnel_of_the_fixture_is_the_one_we_expect(raw, clean):
         zip(*clean.get_column("measure_type_").value_counts(sort=True).to_dict().values())
     ) == {
         MeasureTypeEnum.PARKINGPROHIBITED.value: 47,
-        MeasureTypeEnum.NOENTRY.value: 13,
+        MeasureTypeEnum.NOENTRY.value: 10,
+        MeasureTypeEnum.ONEWAY.value: 3,
         MeasureTypeEnum.SPEEDLIMITATION.value: 1,
     }
 

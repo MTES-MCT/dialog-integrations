@@ -66,9 +66,10 @@ MEASURE_TYPE_BY_LABEL: dict[str, str | None] = {
     "obligation de mouvement": None,
     "périmètre zone": None,
     "rétablissement double sens": None,
-    # « Un sens unique de circulation est institué … depuis A vers B » : no entry from B to A,
-    # published only where the bounds say which way (`judge_one_way_orientation`).
-    "sens interdit (ou sens unique)": MeasureTypeEnum.NOENTRY.value,
+    # « Un sens unique de circulation est institué … depuis A vers B » : the act names a
+    # one-way street, so it goes out as one, published only where the bounds say which way
+    # (`judge_one_way_orientation`). Decided 2026-12-04: the type the producer names.
+    "sens interdit (ou sens unique)": MeasureTypeEnum.ONEWAY.value,
     "stationnement réservé": None,
     "stop": None,
     "suppression stationnement réservé": None,

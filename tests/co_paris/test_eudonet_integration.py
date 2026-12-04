@@ -97,6 +97,7 @@ def test_the_whole_integration_runs_offline(integration, captured_regulations):
                 "alternateRoad",
                 "noEntry",
                 "noOvertaking",
+                "oneWay",
                 "parkingProhibited",
                 "speedLimitation",
             }
