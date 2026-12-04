@@ -36,6 +36,7 @@ class IntegrationOutcome:
     # Outages do not fail the run: only a non-zero exit of the command does.
     error_causes: dict[str, int] = field(default_factory=dict)
     rejections: int = 0
+    rejection_alert_floor: int = REJECTION_ALERT_FLOOR
     # Regulations the pipeline itself left out (a zone over parallel roads, a measure it
     # cannot build): not an API failure, retried every day.
     refused: int = 0
@@ -67,7 +68,9 @@ class IntegrationOutcome:
 
     @property
     def rejections_alarming(self) -> bool:
-        return self.rejections > max(REJECTION_ALERT_FLOOR, REJECTION_ALERT_SHARE * self.produced)
+        return self.rejections > max(
+            self.rejection_alert_floor, REJECTION_ALERT_SHARE * self.produced
+        )
 
     def to_result(self) -> dict:
         """The JSON payload handed to the CI step and to the Tchap notifier."""

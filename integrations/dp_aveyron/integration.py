@@ -17,10 +17,11 @@ class Integration(BaseIntegration):
     # of updates or deletions is held for review. Permanent regulations: deleted, not closed.
     update_changed = True
     delete_missing = True
-    # 200 for the one-way and heavy-vehicle rewrite (~130 updates, 2026-12); back to a
-    # lower cap once it has run.
-    max_updates_per_run = 200
+    max_updates_per_run = 25
     max_deletions_per_run = 5
+    # Since the API refuses unknown PR (2026-12-04), 64 regulations are refused every night,
+    # 23 % of the 280 produced: alerting on them every night would hide a new failure.
+    rejection_alert_floor = 80
 
     data_sources = [
         RestrictionGabarits,

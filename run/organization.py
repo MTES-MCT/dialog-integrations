@@ -52,6 +52,8 @@ class BaseIntegration:
     max_closures_per_run: int | None = None
     max_updates_per_run: int | None = None
     max_creations_per_run: int | None = None
+    # Refusals beyond which the run alerts and fails; None: the common threshold.
+    rejection_alert_floor: int | None = None
     # What left the source is deleted, or closed (its end date brought back to the day
     # before the run); never both.
     delete_missing: bool = False
