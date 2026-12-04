@@ -13,6 +13,10 @@ on:
         description: "Release the closures or deletions held by a cap or a volume drop (needs an organization)"
         type: boolean
         default: false
+      notify:
+        description: "Post the report to Tchap (untick for a run only meant for its report artifact)"
+        type: boolean
+        default: true
 
 # A second run waits for the first: both would read the identifiers before either
 # creates, and post the same regulations twice.
@@ -194,8 +198,10 @@ jobs:
           path: ${{ steps.report.outputs.path }}
           retention-days: 30
 
+      # The nightly run always posts; a manual run only when asked. Not `inputs.notify !=
+      # false`: on a schedule the input is null, and null equals false in an expression.
       - name: Notify Tchap
-        if: always()
+        if: always() && (github.event_name != 'workflow_dispatch' || inputs.notify)
         env:
           TCHAP_HOMESERVER_URL: ${{ secrets.TCHAP_HOMESERVER_URL }}
           TCHAP_ROOM_ID: ${{ secrets.TCHAP_ROOM_ID }}

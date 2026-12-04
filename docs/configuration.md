@@ -40,9 +40,10 @@ Le registre liste les organisations du workflow `integrate`, leur cible (`prod` 
 
 ## Lancer le workflow à la main
 
-Depuis l'onglet Actions, le workflow `integrate` accepte deux options :
+Depuis l'onglet Actions, le workflow `integrate` accepte trois options :
 
 * `organization` : une seule organisation (vide : toutes celles de `integrations.toml`) ;
-* `force_deletions` : relâcher les clôtures ou suppressions retenues par un plafond ou une chute de volume ; exige une organisation.
+* `force_deletions` : relâcher les clôtures ou suppressions retenues par un plafond ou une chute de volume ; exige une organisation ;
+* `notify` (coché par défaut) : publier le rapport sur Tchap. Décoché, le rapport reste dans le résumé du run et en artefact, sans message à l'équipe. Le run de nuit publie toujours.
 
 Voir [Synchronisation](synchronisation.md#les-plafonds-et-les-lots-retenus) avant de relâcher.
