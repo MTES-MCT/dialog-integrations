@@ -13,6 +13,7 @@ from api.dia_log_client.models import (
 )
 from canonical.source import BaseDataSourceIntegration
 from toolkit.rules.location import one_way_street_named
+from toolkit.transforms.identifiers import url_safe
 from toolkit.transforms.local_time import end_of_local_day, start_of_local_day
 from toolkit.transforms.titles import truncate
 
@@ -30,10 +31,13 @@ MEASURE_TYPE_BY_LABEL = {
 }
 ONE_WAY_STREET = one_way_street_named(pl.col("mesure_titre"))
 
+IDENTIFIER_PREFIX = "ISSY-TV-"
+
 
 class DataSourceIntegration(BaseDataSourceIntegration):
     raw_data_schema = IssylesMoulineauxTravauxRawDataSchema
     name = "travaux_voirie"
+    identifier_prefix = IDENTIFIER_PREFIX
 
     def fetch_raw_data(self):
         records = []
@@ -158,7 +162,7 @@ def compute_location_fields(df: pl.DataFrame) -> pl.DataFrame:
 def compute_regulation_fields(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(
         [
-            pl.col("reference").alias("regulation_identifier"),
+            (IDENTIFIER_PREFIX + url_safe(pl.col("reference"))).alias("regulation_identifier"),
             pl.lit(PostApiRegulationsAddBodyCategory.TEMPORARYREGULATION.value).alias(
                 "regulation_category"
             ),
