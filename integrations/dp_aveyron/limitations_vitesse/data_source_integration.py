@@ -16,6 +16,7 @@ from integrations.dp_aveyron.limitations_vitesse.schema import (
 )
 from toolkit.connectors import opendatasoft
 from toolkit.transforms.periods import permanent_period
+from toolkit.transforms.vehicle_types import HEAVY_GOODS_VEHICLE
 
 URL = "https://opendata.aveyron.fr/api/explore/v2.1/catalog/datasets/limitations-de-vitesse-du-departement-aveyron/exports/parquet"
 
@@ -34,6 +35,12 @@ class DataSourceIntegration(BaseDataSourceIntegration):
     # default limits carry thousands, hence the ceiling.
     group_locations_by_measure = True
     max_locations_per_regulation = MAX_LOCATIONS_PER_REGULATION
+
+    # DiaLog orients a numbered road from its start milestone since 2026-11-04: a limit
+    # signposted on one side only is published that way (`compute_direction`).
+    disabled_rules = {
+        "ONE_DIRECTION": "direction read from the signposted side by compute_direction"
+    }
 
     def fetch_raw_data(self) -> pl.DataFrame:
         return opendatasoft.read_export(URL)
@@ -56,12 +63,16 @@ class DataSourceIntegration(BaseDataSourceIntegration):
         return raw_data.filter(numeric)
 
     def compute_clean_data(self, raw_data):
+        # A `30 PL` row states two restrictions: the general limit and the lorries' own.
+        heavy_goods = (
+            pl.col("limit_spec").fill_null("").str.strip_chars().str.contains(HEAVY_GOODS_LIMIT)
+        )
+        self.dataset_restrictions = raw_data.height + raw_data.select(heavy_goods.sum()).item()
         return (
             raw_data.pipe(compute_measure_fields)
             .pipe(compute_period_fields)
-            # Before the direction is read: a side left with no conflicting limit must
-            # stand alone, not keep the "both ways" its discarded twin gave it (D840).
-            .pipe(discard_vehicle_class_limits)
+            # Before the direction is read: a heavy goods limit reads its own.
+            .pipe(add_heavy_goods_limits)
             .pipe(compute_location_fields)
             # After the locations: the blocklist names stretches by their milestones.
             .pipe(discard_refused_segments)
@@ -97,18 +108,38 @@ REFUSED_SEGMENTS: frozenset[str] = frozenset(
 )
 
 
-# A vehicle-class limit (`50 PL>12t`, 62 of 5 814 rows on 2026-09-22) makes "every vehicle at
-# 90" false and names no usable tonnage, so the stretch is dropped. A condition
-# (`70 chaussee mouillee`, 11 rows) leaves the general limit true: kept (decided 2026-09-22).
-# Deliberately wider than the values observed.
+# Another vehicle-class limit makes "every vehicle at 90" false, so the stretch is dropped.
+# A condition (`70 chaussee mouillee`, 11 rows) leaves the general limit true: kept (decided
+# 2026-09-22). Deliberately wider than the values observed.
 VEHICLE_CLASS_PATTERN = r"(?i)\bPL\b|poids.lourd|camion|autocar|\bbus\b|\bcar\b|>\s*\d+\s*t\b"
 
+# `30 PL` is 30 km/h for lorries over 3.5 t, `50 PL>12T` for those over 12 t: how this
+# producer writes it (decided 2026-11-29, 62 of 5 814 rows), not a rule for other sources.
+HEAVY_GOODS_LIMIT = r"(?i)^(\d+)\s*PL(?:\s*>\s*(\d+)\s*t)?$"
+HEAVY_GOODS_DEFAULT_WEIGHT = 3.5
 
-def discard_vehicle_class_limits(df: pl.DataFrame) -> pl.DataFrame:
-    """Drop the stretches whose `limit_spec` sets another limit for a vehicle class."""
+
+def add_heavy_goods_limits(df: pl.DataFrame) -> pl.DataFrame:
+    """Add each heavy goods limit of `limit_spec` as a row of its own, next to the general
+    limit; drop the stretches whose `limit_spec` sets a limit for another vehicle class."""
     spec = pl.col("limit_spec").fill_null("").str.strip_chars()
     specified = spec != ""
-    conflicting = specified & spec.str.contains(VEHICLE_CLASS_PATTERN)
+    heavy_goods = spec.str.contains(HEAVY_GOODS_LIMIT)
+    conflicting = specified & spec.str.contains(VEHICLE_CLASS_PATTERN) & ~heavy_goods
+
+    lorries = (
+        df.filter(heavy_goods)
+        .with_columns(
+            spec.str.extract(HEAVY_GOODS_LIMIT, 1).cast(pl.Int64).alias("measure_max_speed"),
+            spec.str.extract(HEAVY_GOODS_LIMIT, 2)
+            .cast(pl.Float64)
+            .fill_null(HEAVY_GOODS_DEFAULT_WEIGHT)
+            .alias("vehicle_heavyweight_max_weight"),
+        )
+        .with_columns(measure_group_key().alias("measure_group_key"))
+    )
+    if lorries.height:
+        logger.info(f"Adding {lorries.height} heavy goods limits next to their general limit")
 
     n_conflicting = df.select(conflicting.sum()).item()
     if n_conflicting:
@@ -117,14 +148,15 @@ def discard_vehicle_class_limits(df: pl.DataFrame) -> pl.DataFrame:
             f"Discarding {n_conflicting}/{df.height} stretches whose limit differs for a "
             f"vehicle class we cannot publish: {values}"
         )
-    n_conditional = df.select((specified & ~conflicting).sum()).item()
+    conditional = specified & ~conflicting & ~heavy_goods
+    n_conditional = df.select(conditional.sum()).item()
     if n_conditional:
-        values = sorted(df.filter(specified & ~conflicting)["limit_spec"].unique().to_list())
+        values = sorted(df.filter(conditional)["limit_spec"].unique().to_list())
         logger.info(
             f"Keeping {n_conditional} stretches under a condition DiaLog cannot express; "
             f"their general limit is published alone: {values}"
         )
-    return df.filter(~conflicting)
+    return pl.concat([df.filter(~conflicting), lorries])
 
 
 def compute_split_order(df: pl.DataFrame) -> pl.DataFrame:
@@ -172,12 +204,22 @@ def discard_refused_segments(df: pl.DataFrame):
 
 
 def measure_group_key() -> pl.Expr:
-    """`V70`: rows sharing it in one regulation collapse into one measure.
+    """`V70`, `V30-PL3-5` for lorries over 3.5 t: rows sharing it in one regulation collapse
+    into one measure. The direction travels on each location.
 
-    The speed is enough: every measure here applies to all vehicles, and the direction
-    travels on each location.
+    The decimal point becomes a hyphen: the key ends up in fallback identifiers, in URL paths.
     """
-    return pl.format("V{}", pl.col("measure_max_speed"))
+    weight = (
+        pl.col("vehicle_heavyweight_max_weight")
+        .cast(pl.String)
+        .str.replace(r"\.0$", "")
+        .str.replace(r"\.", "-")
+    )
+    return (
+        pl.when(weight.is_null())
+        .then(pl.format("V{}", pl.col("measure_max_speed")))
+        .otherwise(pl.format("V{}-PL{}", pl.col("measure_max_speed"), weight))
+    )
 
 
 def compute_measure_fields(df: pl.DataFrame):
@@ -190,6 +232,8 @@ def compute_measure_fields(df: pl.DataFrame):
         [
             pl.lit(MeasureTypeEnum.SPEEDLIMITATION.value).alias("measure_type_"),
             pl.col("limit").alias("measure_max_speed"),
+            # Every vehicle: `add_heavy_goods_limits` sets it on the lorry rows it adds.
+            pl.lit(None, dtype=pl.Float64).alias("vehicle_heavyweight_max_weight"),
         ]
     )
 
@@ -216,6 +260,7 @@ SEGMENT_KEY = [
     "location_to_point_number",
     "location_to_abscissa",
     "measure_max_speed",
+    "vehicle_heavyweight_max_weight",
 ]
 
 
@@ -321,6 +366,13 @@ def compute_regulation_fields(df: pl.DataFrame):
     sections = pl.format(
         "{} section{}", pl.len(), pl.when(pl.len() > 1).then(pl.lit("s")).otherwise(pl.lit(""))
     )
+    # A fallback groups one measure_group_key: one vehicle class.
+    weight = pl.col("vehicle_heavyweight_max_weight").cast(pl.String).str.replace(r"\.0$", "")
+    lorries = (
+        pl.when(weight.is_null())
+        .then(pl.lit(""))
+        .otherwise(pl.format(" poids lourds de plus de {} t", weight.str.replace(r"\.", ",")))
+    )
 
     return df.with_columns(
         [
@@ -341,7 +393,9 @@ def compute_regulation_fields(df: pl.DataFrame):
                 # Naming one stretch would misdescribe the N others of the fallback.
                 pl.lit("Limitation de vitesse ")
                 + speeds.over("regulation_identifier")
-                + pl.lit(" km/h - Département de l'Aveyron (")
+                + pl.lit(" km/h")
+                + lorries
+                + pl.lit(" - Département de l'Aveyron (")
                 + sections.over("regulation_identifier")
                 + pl.lit(")")
             )
@@ -352,4 +406,8 @@ def compute_regulation_fields(df: pl.DataFrame):
 
 
 def compute_vehicle_fields(df: pl.DataFrame):
-    return df.with_columns([pl.lit(True).alias("vehicle_all_vehicles")])
+    lorries = pl.col("vehicle_heavyweight_max_weight").is_not_null()
+    return df.with_columns(
+        (~lorries).alias("vehicle_all_vehicles"),
+        pl.when(lorries).then(pl.lit([HEAVY_GOODS_VEHICLE])).alias("vehicle_restricted_types"),
+    )
