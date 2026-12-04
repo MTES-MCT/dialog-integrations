@@ -73,7 +73,12 @@ class DialogApi:
         """Every regulation identifier of the organization. Raises when unreadable."""
         resp = get_identifiers(client=self.client)
         if resp.parsed is None or not hasattr(resp.parsed, "identifiers"):
-            raise Exception("Failed to fetch identifiers")
+            # The status and the start of the answer: a 401 (rotated key) and a 5xx (DiaLog
+            # down) call for different fixes, and the run's log is all the CI keeps.
+            answer = resp.content[:200].decode("utf-8", errors="replace")
+            raise Exception(
+                f"Failed to fetch identifiers: got status {resp.status_code} - {answer}"
+            )
         return list(resp.parsed.identifiers)  # type: ignore
 
     def public_identifiers(self, insee_code: str) -> list[tuple[str, str]]:

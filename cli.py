@@ -71,7 +71,8 @@ def integrate(
     entry = registry.entry(organization.name)
     if entry and entry.paused:
         dialog_integration.paused_sources = frozenset(entry.paused)
-    logger.info(f"Integrating measures for organization: {organization.name} (env: {env})")
+    label = getattr(dialog_integration.organization_settings, "env", env)
+    logger.info(f"Integrating measures for organization: {organization.name} (env: {label})")
     # The host written to, so the Tchap report files the run under its target.
     base_url = dialog_integration.organization_settings.base_url or ""
     target = urlparse(base_url).hostname or base_url.strip("/")

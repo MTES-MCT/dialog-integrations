@@ -322,6 +322,17 @@ def test_refusals_are_flagged_beyond_ten_or_five_percent_of_what_is_produced(
     assert result.get("rejected_alert", False) is alert
 
 
+def test_an_organization_can_raise_its_own_refusal_floor():
+    """Aveyron: 64 regulations refused every night since the API refuses unknown PR."""
+    common = IntegrationOutcome("dp_aveyron", rejections=64, produced=280)
+    raised = IntegrationOutcome("dp_aveyron", rejections=64, produced=280, rejection_alert_floor=80)
+    worse = IntegrationOutcome("dp_aveyron", rejections=81, produced=280, rejection_alert_floor=80)
+
+    assert common.rejections_alarming
+    assert not raised.rejections_alarming
+    assert worse.rejections_alarming
+
+
 def test_what_left_the_source_waits_while_an_update_is_held():
     """The held updates may carry the segments of what left, which would lose its limit."""
     produced = digests((f"{PREFIX}a", 30), (f"{PREFIX}b", 30))

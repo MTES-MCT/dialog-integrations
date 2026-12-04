@@ -32,6 +32,8 @@ def run(
             "legacy_additive to say that what it creates is never updated nor removed."
         )
     outcome = IntegrationOutcome(organization=integration.organization, dry_run=dry_run)
+    if integration.rejection_alert_floor is not None:
+        outcome.rejection_alert_floor = integration.rejection_alert_floor
     # With `--identifiers`, the rest of the prefix is filtered out, not gone from the
     # source: nothing is deleted or closed, and the snapshot is left as it was.
     whole_organization = not limit_to

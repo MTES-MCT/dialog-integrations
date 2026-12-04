@@ -204,10 +204,17 @@ def render_report(
         )
         if missing_over_cap and not force_deletions:
             what = "suppressions" if plan.deletions.held else "clôtures"
-            lines.append(
-                f"  Relâcher les {what} : uv run dialog integrate {organization} "
-                f"--env={environment} --force-deletions"
-            )
+            if environment == "ci":
+                # The CI's identity is in its secrets only: the release goes through it.
+                lines.append(
+                    f"  Relâcher les {what} : relancer le workflow integrate, "
+                    f"organization = {organization}, force_deletions coché"
+                )
+            else:
+                lines.append(
+                    f"  Relâcher les {what} : uv run dialog integrate {organization} "
+                    f"--env={environment} --force-deletions"
+                )
 
     lines.append("")
     return "\n".join(lines)
