@@ -22,6 +22,9 @@ ROAD_TYPE_LANE = "lane"
 NUMBERED_ROAD_KEYS = {"departmentalRoad": "departmentalRoad", "nationalRoad": "nationalRoad"}
 
 
+ONE_WAY = "oneWay"
+
+
 class ClosureNotRebuildable(Exception):
     """The read regulation holds something the write format cannot carry back."""
 
@@ -94,13 +97,25 @@ def is_ended(digest: Mapping[str, Any], closed_at: datetime) -> bool:
 
 
 def _measure_from_read(measure: Mapping[str, Any]) -> dict:
+    locations = [_location_from_read(location) for location in measure.get("locations") or []]
+    # `oneWay` is refused without a way, and a read street or drawn line comes back without
+    # one: sending it would fail every night and leave the regulation open.
+    if measure.get("type") == ONE_WAY and not all(map(_carries_direction, locations)):
+        raise ClosureNotRebuildable("a one-way measure whose direction is not read back")
     return {
         "type": measure.get("type"),
         "maxSpeed": measure.get("maxSpeed"),
         "vehicleSet": _vehicle_set_from_read(measure.get("vehicleSet")),
         "periods": [_period_from_read(period) for period in measure.get("periods") or []],
-        "locations": [_location_from_read(location) for location in measure.get("locations") or []],
+        "locations": locations,
     }
+
+
+def _carries_direction(location: Mapping[str, Any]) -> bool:
+    return any(
+        isinstance(part, Mapping) and part.get("direction") not in (None, "BOTH")
+        for part in location.values()
+    )
 
 
 def _vehicle_set_from_read(vehicle_set: Any) -> dict:

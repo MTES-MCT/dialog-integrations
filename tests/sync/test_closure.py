@@ -300,3 +300,26 @@ def test_is_ended_reads_the_snapshot_digest():
     assert is_ended(_digest(None, permanent=True), CLOSED_AT) is False
     assert is_ended({"measures": []}, CLOSED_AT) is False
     assert is_ended({"measures": [{"periods": [{"endDate": "garbage"}]}]}, CLOSED_AT) is False
+
+
+def test_a_one_way_measure_read_back_without_its_direction_cannot_be_closed():
+    # A drawn line comes back without `direction`; `oneWay` is refused without one.
+    read = {**READ, "measures": [{**READ["measures"][0], "type": "oneWay"}]}
+
+    with pytest.raises(ClosureNotRebuildable):
+        save_payload_from_read(read)
+
+
+def test_a_one_way_measure_on_a_numbered_road_keeps_its_direction():
+    location = {
+        "roadType": "departmentalRoad",
+        "numberedRoad": {"roadNumber": "D1", "direction": "A_TO_B"},
+    }
+    read = {
+        **READ,
+        "measures": [{**READ["measures"][0], "type": "oneWay", "locations": [location]}],
+    }
+
+    payload = save_payload_from_read(read)
+
+    assert payload["measures"][0]["locations"][0]["departmentalRoad"]["direction"] == "A_TO_B"

@@ -388,8 +388,8 @@ def judge_location_fields(df: pl.DataFrame) -> pl.DataFrame:
 
 
 def judge_one_way_orientation(df: pl.DataFrame) -> pl.DataFrame:
-    """A one-way street « depuis A vers B » carries traffic from A to B: entry is forbidden from
-    B to A, `B_TO_A` on the section DiaLog draws from its first bound (back, 2026-11-04).
+    """A one-way street « depuis A vers B » carries traffic from A to B: `oneWay` `A_TO_B` on
+    the section DiaLog draws from its first bound (back, 2026-11-04).
 
     Without both words, or on a location without bounds (a whole street, a point), which way
     is unknown: refused rather than closed both ways.
@@ -405,7 +405,7 @@ def judge_one_way_orientation(df: pl.DataFrame) -> pl.DataFrame:
             ONE_WAY_UNREADABLE.column
         ),
         pl.when(one_way)
-        .then(pl.lit(DirectionEnum.B_TO_A.value))
+        .then(pl.lit(DirectionEnum.A_TO_B.value))
         .otherwise(pl.col("location_direction"))
         .alias("location_direction"),
     )
