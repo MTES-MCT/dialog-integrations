@@ -19,9 +19,10 @@ VOLATILE_PERIOD_FIELDS = ("startTime", "endTime")
 # Plain JSON, so a field-by-field diff can be rendered from two snapshots alone.
 Digest = dict[str, Any]
 
-# Fields the client now sends at their default value: the spec of 2026-12-04 gives
-# `isPublicHolidaysExcluded` a default of false, so every period carries it, where the
-# snapshots written before do not. At its default, the field means the same as no field.
+# Fields the client now sends at their default value. DiaLog added `isPublicHolidaysExcluded`
+# with a default of false (MTES-MCT/dialog#2165, 2026-11-17); our client took it with the spec
+# of 2026-12-04, so every period carries it, where the snapshots written before do not. At its
+# default, the field means the same as no field.
 DEFAULTED_FIELDS = {"isPublicHolidaysExcluded": False}
 
 

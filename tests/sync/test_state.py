@@ -20,8 +20,8 @@ def test_an_empty_time_slot_list_is_the_same_as_none_at_all():
 
 
 def test_holidays_not_excluded_is_the_same_as_a_snapshot_without_the_field():
-    # Snapshots written before the 2026-12-04 spec have no such key; the client now sends
-    # it at its default on every period.
+    # Snapshots written before our client took the field (spec of 2026-12-04) have no such
+    # key; the client now sends it at its default on every period.
     old_snapshot = compute_regulation_digest(build_regulation("A-1"))
     for period in old_snapshot["measures"][0]["periods"]:
         period.pop("isPublicHolidaysExcluded", None)
