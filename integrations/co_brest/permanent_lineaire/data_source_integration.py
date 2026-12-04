@@ -58,7 +58,7 @@ DESCRIPTION_CONFIG = {
         MTE.NOENTRY, ["bicycle", "pedestrians", "other"]
     ),
     "Limitation Largeur": C(MTE.NOENTRY, threshold_column="LARGEUR"),
-    "Sens interdit / Sens unique": C(MTE.NOENTRY),
+    "Sens interdit / Sens unique": C(MTE.ONEWAY),
 }
 
 PEDESTRIANS_OR_CYCLES = pedestrians_or_cycles_named(pl.col("DESCRIPTIF"))
@@ -278,12 +278,10 @@ def compute_location_fields(df: pl.DataFrame) -> pl.DataFrame:
 
 def compute_direction() -> pl.Expr:
     """SENS 1 holds along the line as drawn. A one-way street is drawn the way traffic
-    may go, whatever SENS says: its ban holds the other way. Checked against
+    may go, whatever SENS says, so it goes out as oneWay along the line. Checked against
     OpenStreetMap on 2026-11-29: 95 to 99 % of the matched lines agree."""
     return (
-        pl.when(pl.col("DESCRIPTIF") == ONE_WAY_STREET_LABEL)
-        .then(pl.lit(DirectionEnum.B_TO_A.value))
-        .when(pl.col("SENS") == 1)
+        pl.when((pl.col("DESCRIPTIF") == ONE_WAY_STREET_LABEL) | (pl.col("SENS") == 1))
         .then(pl.lit(DirectionEnum.A_TO_B.value))
         .otherwise(pl.lit(DirectionEnum.BOTH.value))
     )

@@ -262,9 +262,14 @@ def test_compute_measure_fields():
 
     df = pl.DataFrame(
         {
-            "DESCRIPTIF": ["Limitation Vitesse", "Stationnement interdit", "Limitation Poids"],
-            "SENS": [1, 1, 1],
-            "VITEMAX": [50, 0, 0],
+            "DESCRIPTIF": [
+                "Limitation Vitesse",
+                "Stationnement interdit",
+                "Limitation Poids",
+                "Sens interdit / Sens unique",
+            ],
+            "SENS": [1, 1, 1, 0],
+            "VITEMAX": [50, 0, 0, 0],
         }
     )
 
@@ -272,10 +277,11 @@ def test_compute_measure_fields():
 
     assert "measure_type_" in result.columns
     assert "measure_max_speed" in result.columns
-    assert result.height == 3
+    assert result.height == 4
     assert result["measure_type_"][0] == MeasureTypeEnum.SPEEDLIMITATION.value
     assert result["measure_type_"][1] == MeasureTypeEnum.PARKINGPROHIBITED.value
     assert result["measure_type_"][2] == MeasureTypeEnum.NOENTRY.value
+    assert result["measure_type_"][3] == MeasureTypeEnum.ONEWAY.value
     assert result["measure_max_speed"][0] == 50
     assert result["measure_max_speed"][1] is None
     assert result["measure_max_speed"][2] is None
@@ -530,7 +536,7 @@ def test_bans_on_pedestrians_or_cycles_are_left_out():
     assert result.frame["DESCRIPTIF"].to_list() == ["Interdit aux cyclomoteurs"]
 
 
-def test_sens_one_holds_along_the_line_and_a_one_way_ban_the_other_way():
+def test_sens_one_and_a_one_way_street_hold_along_the_line():
     """A one-way street is drawn the way traffic may go, whatever SENS says."""
     df = pl.DataFrame(
         {
@@ -542,8 +548,8 @@ def test_sens_one_holds_along_the_line_and_a_one_way_ban_the_other_way():
     assert df.select(compute_direction().alias("d"))["d"].to_list() == [
         "BOTH",
         "A_TO_B",
-        "B_TO_A",
-        "B_TO_A",
+        "A_TO_B",
+        "A_TO_B",
     ]
 
 
