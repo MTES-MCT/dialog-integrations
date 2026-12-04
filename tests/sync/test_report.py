@@ -12,10 +12,12 @@ def digest(identifier: str, **kwargs) -> dict:
     return compute_regulation_digest(build_regulation(identifier, **kwargs))
 
 
-def report_for(plan, produced, snapshot=None, dry_run=True, funnels=None, **kwargs) -> str:
+def report_for(
+    plan, produced, snapshot=None, dry_run=True, funnels=None, environment="dev", **kwargs
+) -> str:
     return render_report(
         organization="co_paris",
-        environment="dev",
+        environment=environment,
         dry_run=dry_run,
         plan=plan,
         funnels=funnels if funnels is not None else [],
@@ -122,6 +124,11 @@ def test_a_held_batch_is_flagged_with_the_command_that_releases_it():
     assert "à revoir manuellement" in report
     assert "  à supprimer : 4 > plafond 3 — lot non appliqué" in report
     assert "--force-deletions" in report
+
+    # In the CI, the identity is in its secrets: the release is a workflow run.
+    in_ci = report_for(plan, produced, environment="ci")
+    assert "relancer le workflow integrate, organization = co_paris, force_deletions coché" in in_ci
+    assert "--env=ci" not in in_ci
 
 
 def test_a_batch_held_by_another_says_so_and_offers_no_release():
