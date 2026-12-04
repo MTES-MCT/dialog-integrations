@@ -76,6 +76,11 @@ def test_identifiers_raise_when_unreadable(api, monkeypatch):
     with pytest.raises(Exception, match="Failed to fetch identifiers"):
         api.identifiers()
 
+    unauthorized = response(401, b'{"message":"Unauthorized"}')
+    monkeypatch.setattr(api_module, "get_identifiers", lambda client: unauthorized)
+    with pytest.raises(Exception, match=r"got status 401 - \{\"message\":\"Unauthorized\"\}"):
+        api.identifiers()
+
     parsed = SimpleNamespace(identifiers=["X-1", "X-2"])
     monkeypatch.setattr(
         api_module, "get_identifiers", lambda client: SimpleNamespace(parsed=parsed)
