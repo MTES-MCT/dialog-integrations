@@ -114,9 +114,12 @@ class BaseIntegration:
         update_existing: bool | None = None,
         dry_run: bool = False,
         force_deletions: bool = False,
+        force_updates: bool = False,
     ) -> IntegrationOutcome:
         """Make DiaLog match what the sources produce today; `dry_run` writes nothing."""
-        return integrate.run(self, limit_to, update_existing, dry_run, force_deletions)
+        return integrate.run(
+            self, limit_to, update_existing, dry_run, force_deletions, force_updates
+        )
 
     def publish_regulations(self) -> None:
         regulation_ids = self.fetch_regulation_ids()

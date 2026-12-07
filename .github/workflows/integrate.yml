@@ -13,6 +13,10 @@ on:
         description: "Release the closures or deletions held by a cap or a volume drop (needs an organization)"
         type: boolean
         default: false
+      force_updates:
+        description: "Release the updates held by their cap (needs an organization)"
+        type: boolean
+        default: false
       notify:
         description: "Post the report to Tchap (untick for a run only meant for its report artifact)"
         type: boolean
@@ -40,9 +44,14 @@ jobs:
         env:
           ONLY: ${{ inputs.organization }}
           FORCE: ${{ inputs.force_deletions }}
+          FORCE_UPDATES: ${{ inputs.force_updates }}
         run: |
           if [ "$FORCE" = "true" ] && [ -z "$ONLY" ]; then
             echo "force_deletions releases one organization at a time: name it" >&2
+            exit 1
+          fi
+          if [ "$FORCE_UPDATES" = "true" ] && [ -z "$ONLY" ]; then
+            echo "force_updates releases one organization at a time: name it" >&2
             exit 1
           fi
           echo "matrix=$(python3 registry.py matrix ${ONLY:+"$ONLY"})" >> "$GITHUB_OUTPUT"
@@ -66,14 +75,14 @@ jobs:
 
       # The snapshot of what was last sent, used to detect updates. A missing snapshot
       # costs one day of updates, never a mass rewrite: the run rebuilds it.
-      # A fresh key every run so the post-step always saves; restore-keys picks up
-      # yesterday's. Caches are evicted after 7 days without use. The target is part of
-      # the key: what was sent to staging says nothing about production.
+      # The latest state of this organization and target, picked by prefix; it is saved
+      # under a fresh key further down. Caches are evicted after 7 days without use. The
+      # target is part of the key: what was sent to staging says nothing about production.
       - name: Restore synchronization state for ${{ matrix.organization }} (${{ matrix.target }})
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: state
-          key: dialog-state-${{ matrix.organization }}-${{ matrix.target }}-${{ github.run_id }}
+          key: dialog-state-${{ matrix.organization }}-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             dialog-state-${{ matrix.organization }}-${{ matrix.target }}-
 
@@ -94,6 +103,7 @@ jobs:
           PARIS_PREFECTURE_CLIENT_ID: ${{ secrets.PARIS_PREFECTURE_CLIENT_ID }}
           PARIS_PREFECTURE_CLIENT_SECRET: ${{ secrets.PARIS_PREFECTURE_CLIENT_SECRET }}
           FORCE: ${{ inputs.force_deletions }}
+          FORCE_UPDATES: ${{ inputs.force_updates }}
         # `--json` prints the run counters on stdout (the logs stay on stderr); they go
         # to a file named after this org, gathered by the notify job.
         run: |
@@ -104,6 +114,7 @@ jobs:
           summary="$(printf 'summary-%02d-%s.md' "${{ strategy.job-index }}" "$org")"
           release=""
           if [ "$FORCE" = "true" ]; then release="--force-deletions"; fi
+          if [ "$FORCE_UPDATES" = "true" ]; then release="$release --force-updates"; fi
           if uv run dialog integrate "$org" --json --summary "$summary" $release > result.json; then
             result="$(tr -d '\n' < result.json)"
             if [ -z "$result" ]; then
@@ -119,6 +130,20 @@ jobs:
             echo "failed=true" >> "$GITHUB_OUTPUT"
           fi
           printf '%s' "$result" > "result_${org}.json"
+          # Set by the command once it has written the state of a run that read its
+          # sources: a run that failed after writing keeps what it wrote.
+          if jq -e '.state_saved == true' result.json > /dev/null 2>&1; then
+            echo "save_state=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Saved whether the job ends green or red, but only when the command wrote it: a
+      # crash, a timeout or a run with every source frozen keeps the previous state.
+      - name: Save synchronization state for ${{ matrix.organization }} (${{ matrix.target }})
+        if: ${{ !cancelled() && steps.integration.outputs.save_state == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: state
+          key: dialog-state-${{ matrix.organization }}-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload the result for the notify job
         if: always()
         uses: actions/upload-artifact@v6

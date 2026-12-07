@@ -113,6 +113,7 @@ def render_report(
     produced: Mapping[str, Digest],
     snapshot: Mapping[str, Digest] | None,
     force_deletions: bool = False,
+    force_updates: bool = False,
     frozen_sources: Mapping[str, str] | None = None,
     volume_drops: Mapping[str, list[int]] | None = None,
 ) -> str:
@@ -204,20 +205,25 @@ def render_report(
         )
         if missing_over_cap and not force_deletions:
             what = "suppressions" if plan.deletions.held else "clôtures"
-            if environment == "ci":
-                # The CI's identity is in its secrets only: the release goes through it.
-                lines.append(
-                    f"  Relâcher les {what} : relancer le workflow integrate, "
-                    f"organization = {organization}, force_deletions coché"
-                )
-            else:
-                lines.append(
-                    f"  Relâcher les {what} : uv run dialog integrate {organization} "
-                    f"--env={environment} --force-deletions"
-                )
+            lines.append(_release_hint(what, "force_deletions", organization, environment))
+        if plan.updates.held and plan.updates.over_cap and not force_updates:
+            lines.append(_release_hint("mises à jour", "force_updates", organization, environment))
 
     lines.append("")
     return "\n".join(lines)
+
+
+def _release_hint(what: str, option: str, organization: str, environment: str) -> str:
+    if environment == "ci":
+        # The CI's identity is in its secrets only: the release goes through it.
+        return (
+            f"  Relâcher les {what} : relancer le workflow integrate, "
+            f"organization = {organization}, {option} coché"
+        )
+    flag = "--" + option.replace("_", "-")
+    return (
+        f"  Relâcher les {what} : uv run dialog integrate {organization} --env={environment} {flag}"
+    )
 
 
 def _render_snapshot_state(plan: ReconciliationPlan) -> str:

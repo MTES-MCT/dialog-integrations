@@ -192,6 +192,29 @@ def test_force_deletions_releases_the_deletion_batch_only():
     assert plan.creations.held is True
 
 
+def test_force_updates_releases_the_update_batch_only():
+    produced = digests(*[(f"{PREFIX}{i}", 30) for i in range(4)])
+    snapshot = digests(*[(f"{PREFIX}{i}", 50) for i in range(4)])
+    remote = [*produced, *[f"{PREFIX}gone{i}" for i in range(4)]]
+
+    plan = reconcile(
+        produced,
+        remote,
+        snapshot,
+        identifier_prefix=PREFIX,
+        update_mode="changed",
+        delete_missing=True,
+        max_updates=3,
+        max_deletions=3,
+        force_updates=True,
+    )
+
+    assert plan.updates.held is False
+    assert len(plan.updates.applicable) == 4
+    # Released, the updates no longer hold back what left the source; its own cap still does.
+    assert plan.held == {"delete": 4}
+
+
 def test_an_unchanged_regulation_produces_no_operation():
     produced = digests(f"{PREFIX}a")
 

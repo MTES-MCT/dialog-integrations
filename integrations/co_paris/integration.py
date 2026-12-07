@@ -37,6 +37,7 @@ class Integration(BaseIntegration):
         update_existing: bool | None = None,
         dry_run: bool = False,
         force_deletions: bool = False,
+        force_updates: bool = False,
     ) -> IntegrationOutcome:
         """The city's acts under this organization, the prefecture's under its own: one Eudonet
         read, one decision, two synchronizations. The city's alone without the prefecture's
@@ -44,7 +45,7 @@ class Integration(BaseIntegration):
         run = BaseIntegration.integrate_regulations
         shared = SharedRun()
         city = self._for_view(self.organization_settings, self.client, shared.view(CITY))
-        outcome = run(city, limit_to, update_existing, dry_run, force_deletions)
+        outcome = run(city, limit_to, update_existing, dry_run, force_deletions, force_updates)
         if not PUBLISH_POLICE_PREFECTURE:
             return outcome
         prefecture = self.prefecture(shared)
@@ -55,7 +56,9 @@ class Integration(BaseIntegration):
             )
             return outcome
         try:
-            other = run(prefecture, limit_to, update_existing, dry_run, force_deletions)
+            other = run(
+                prefecture, limit_to, update_existing, dry_run, force_deletions, force_updates
+            )
         except Exception as error:
             logger.exception("The police prefecture's synchronization failed")
             outcome.frozen_sources[PREFECTURE_LABEL] = FAILED
@@ -151,6 +154,8 @@ def combine(city: IntegrationOutcome, prefecture: IntegrationOutcome) -> Integra
     out.volume_drops = {**city.volume_drops, **_apart(prefecture.volume_drops)}
     out.source_errors = {**city.source_errors, **_apart(prefecture.source_errors)}
     out.report = f"{city.report}\n\n{PREFECTURE_LABEL}\n{prefecture.report}"
+    # Both states live under one cache: either one written is worth keeping.
+    out.state_saved = city.state_saved or prefecture.state_saved
     return out
 
 

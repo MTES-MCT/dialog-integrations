@@ -42,6 +42,13 @@ ForceDeletionsOption = Annotated[
         help="Release a deletion or closure batch held by its cap.",
     ),
 ]
+ForceUpdatesOption = Annotated[
+    bool,
+    typer.Option(
+        "--force-updates",
+        help="Release an update batch held by its cap.",
+    ),
+]
 JsonOption = Annotated[
     bool,
     typer.Option("--json", help="Print the run result as JSON on stdout (for CI)."),
@@ -63,6 +70,7 @@ def integrate(
     env: EnvOption = "dev",
     dry_run: DryRunOption = False,
     force_deletions: ForceDeletionsOption = False,
+    force_updates: ForceUpdatesOption = False,
     json_output: JsonOption = False,
     summary: SummaryOption = None,
 ):
@@ -85,6 +93,7 @@ def integrate(
             update_existing=update_existing,
             dry_run=dry_run,
             force_deletions=force_deletions,
+            force_updates=force_updates,
         )
     except Exception as error:
         if sink is not None:

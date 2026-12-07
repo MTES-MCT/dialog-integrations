@@ -69,7 +69,7 @@ Pour exécuter une intégration en local, il faut aussi un fichier `.env` : voir
 
 `dialog --help` et `dialog <commande> --help` donnent les options à jour.
 
-* `dialog integrate ORGANISATION` : `--env` (`dev` par défaut, ou `prod`), `--identifiers` (liste séparée par des virgules ; ce run ne supprime ni ne clôt rien et laisse l'instantané intact), `--update-existing`, `--dry-run`, `--force-deletions`, `--json`, `--summary FICHIER` ;
+* `dialog integrate ORGANISATION` : `--env` (`dev` par défaut, ou `prod`), `--identifiers` (liste séparée par des virgules ; ce run ne supprime ni ne clôt rien et laisse l'instantané intact), `--update-existing`, `--dry-run`, `--force-updates`, `--force-deletions`, `--json`, `--summary FICHIER` ;
 * `dialog publish ORGANISATION` : publie tous les arrêtés de l'organisation ;
 * `dialog notify --results JSON [--dry-run]` : poste le rapport de la nuit dans Tchap.
 

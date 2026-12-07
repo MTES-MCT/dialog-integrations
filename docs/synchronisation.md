@@ -21,7 +21,7 @@ class Integration(BaseIntegration):
 
 `delete_missing` et `close_missing` s'excluent. Une source qui est un instantané de chantiers en cours (Lyon) **clôt** : l'équipe veut garder l'historique des chantiers.
 
-Un plafond à `0` (`max_updates_per_run = 0`, `max_deletions_per_run = 0`) fait de la synchronisation un **rapport seul** : le diff est calculé et notifié chaque nuit, lot retenu, rien n'est appliqué tant qu'on ne lève pas le plafond (`--force-deletions` ne relâche que les suppressions et clôtures). L'Aveyron a tourné ainsi sur le staging, puis est passé à 5 pour la production.
+Un plafond à `0` (`max_updates_per_run = 0`, `max_deletions_per_run = 0`) fait de la synchronisation un **rapport seul** : le diff est calculé et notifié chaque nuit, lot retenu, rien n'est appliqué tant qu'on ne relâche pas le lot (`--force-updates` pour les mises à jour, `--force-deletions` pour les suppressions et clôtures). L'Aveyron a tourné ainsi sur le staging, puis est passé à 5 pour la production.
 
 ## Le préfixe, garde-fou principal
 
@@ -44,14 +44,17 @@ Une source sans préfixe propre gèle celui de l'organisation, donc toutes ses v
 
 Un lot au-dessus de son plafond est **retenu en entier** — rien n'est appliqué — et signalé « à revoir manuellement ». Son ancienne empreinte reste dans l'instantané : il est redétecté à l'identique le lendemain, jusqu'à ce qu'on le relâche.
 
-Pour relâcher, lire d'abord le rapport de la nuit (résumé du run GitHub), puis lancer le workflow `integrate` à la main, depuis l'onglet Actions : `organization` = l'organisation, `force_deletions` coché. Le run se fait avec les secrets et l'instantané de la CI, et laisse une trace. En local, réservé au staging :
+Pour relâcher, lire d'abord le rapport de la nuit (résumé du run GitHub), puis lancer le workflow `integrate` à la main, depuis l'onglet Actions : `organization` = l'organisation, `force_updates` ou `force_deletions` coché selon le lot. Le run se fait avec les secrets et l'instantané de la CI, et laisse une trace. En local, réservé au staging :
 
 ```shell
 uv run dialog integrate co_lyon --dry-run           # lire le rapport
+uv run dialog integrate co_lyon --force-updates     # relâcher les mises à jour
 uv run dialog integrate co_lyon --force-deletions   # relâcher les suppressions ou les clôtures
 ```
 
-`--force-deletions` ne relâche que le lot de ce qui a disparu de la source — suppressions ou clôtures, selon l'organisation.
+`--force-updates` ne relâche que le lot de mises à jour au-dessus de son plafond. `--force-deletions` ne relâche que le lot de ce qui a disparu de la source — suppressions ou clôtures, selon l'organisation.
+
+Relâcher ne sert à rien tant que l'API refuse ces écritures : une mise à jour refusée garde son ancienne empreinte et revient, à l'identique, le lendemain.
 
 Ce qui a disparu de la source attend aussi, sans plafond atteint, dans deux cas : tant qu'un lot de créations ou de mises à jour est retenu, et la nuit où une création ou une mise à jour est restée sans réponse (panne, 5xx). Ces écritures portent peut-être ses tronçons : le retirer d'abord laisserait la route sans limite. Un refus de l'API (4xx) ne fait pas attendre. Les créations, elles, ne sont jamais retenues par un autre lot. Le rapport dit « en attente des lots ci-dessus », Tchap « lot retenu ». `--force-deletions` relâche dans tous les cas ; le rapport ne le propose que pour un lot au-dessus de son propre plafond.
 
@@ -60,6 +63,8 @@ Ce qui a disparu de la source attend aussi, sans plafond atteint, dans deux cas 
 `state/{hôte cible}/{organisation}/{source}.json.gz` (l'hôte DiaLog écrit : ce qu'on a envoyé au staging ne dit rien de la prod ; l'ancien chemin `state/{organisation}/` est encore lu s'il manque le nouveau) : un digest par arrêté (titre, catégorie, objet, et par mesure le type, la vitesse, la période, le jeu de véhicules et la localisation). On compare à cette empreinte de **notre propre envoi**, jamais à une relecture de DiaLog : l'API réécrit une partie de ce qu'elle reçoit et une relecture republierait tout le corpus chaque jour.
 
 * `DIALOG_STATE_DIR` déplace le dossier (en CI il vit dans le cache GitHub Actions).
+* L'état (instantanés et volumes) n'est écrit que par une exécution sur toute l'organisation, hors `--dry-run`, dont au moins une source a été lue sans être gelée. Si toutes ont planté, sont en pause ou ont vu leur volume s'effondrer, l'état de la veille reste tel quel.
+* En CI, l'état est sauvé dans le cache dès que la commande l'a écrit (`"state_saved": true` dans son JSON), **même si le job finit en erreur** (source en échec, refus au-delà du seuil) : ce qui a été écrit dans DiaLog est consigné, et n'est pas renvoyé le lendemain. Un plantage, un dépassement de délai ou une annulation gardent l'état précédent.
 * **Instantané absent = aucune mise à jour**, et il est reconstruit à la fin de l'exécution. Un cache perdu coûte une journée de mises à jour, jamais une réécriture de masse.
 * Seuls les arrêtés effectivement écrits y entrent ; les supprimés en sortent. Les arrêtés **clos** y restent, avec leur nouvelle date de fin : c'est ainsi que le lendemain les sait terminés sans les relire. Un arrêté disparu de la source et inconnu de l'instantané est relu dans DiaLog, et n'est réécrit que s'il court encore.
 
@@ -71,7 +76,7 @@ uv run dialog integrate co_lyon --env=dev --dry-run
 
 Calcule tout — extraction, transformation, lots — et **n'écrit rien**, ni dans DiaLog ni dans l'instantané. Seule requête réseau vers DiaLog : le `GET /api/organization/identifiers`, en lecture. Le rapport donne l'entonnoir (lignes brutes, lignes nettoyées, arrêtés, mesures), les lots avec leurs plafonds, les identifiants concernés, un diff champ par champ pour chaque mise à jour, et les lots retenus. Le même rapport est journalisé avant écriture en exécution réelle.
 
-`--json` imprime le résultat de l'exécution sur la sortie standard (`{"success": true, "created": n, "updated": n, "deleted": n, "closed": n, "refused": n, "held": {…}, "source": {…}}` — `refused` compte les arrêtés que la pipeline elle-même a écartés : zone couvrant plusieurs routes parallèles, mesure impossible à construire) ; les journaux restent sur la sortie d'erreur, donc `uv run dialog integrate co_lyon --json > result.json` produit un fichier propre. C'est ce que consomme la CI.
+`--json` imprime le résultat de l'exécution sur la sortie standard (`{"success": true, "created": n, "updated": n, "deleted": n, "closed": n, "refused": n, "held": {…}, "source": {…}, "state_saved": true}` — `state_saved` dit que l'exécution a écrit son état ; `refused` compte les arrêtés que la pipeline elle-même a écartés : zone couvrant plusieurs routes parallèles, mesure impossible à construire) ; les journaux restent sur la sortie d'erreur, donc `uv run dialog integrate co_lyon --json > result.json` produit un fichier propre. C'est ce que consomme la CI.
 
 ## Volumétries source
 

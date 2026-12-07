@@ -25,6 +25,7 @@ def run(
     update_existing: bool | None,
     dry_run: bool,
     force_deletions: bool,
+    force_updates: bool = False,
 ) -> IntegrationOutcome:
     if not integration.identifier_prefix and not integration.legacy_additive:
         raise MissingPrefixError(
@@ -73,6 +74,7 @@ def run(
         max_deletions=integration.max_deletions_per_run,
         max_closures=integration.max_closures_per_run,
         force_deletions=force_deletions,
+        force_updates=force_updates,
         unbuilt=production.unbuilt,
         frozen_prefixes=frozen_prefixes(outcome.frozen_sources, production.prefix_of),
     )
@@ -106,6 +108,7 @@ def run(
         produced=production.digests,
         snapshot=snapshot,
         force_deletions=force_deletions,
+        force_updates=force_updates,
         frozen_sources=outcome.frozen_sources,
         volume_drops=outcome.volume_drops,
     )
@@ -126,10 +129,16 @@ def run(
         production.funnels, regulations, production.source_of, not_integrated
     )
 
-    if whole_organization and (integration.update_changed or integration.close_missing):
-        state.save_snapshots(production, plan, snapshot, snapshot_by_source, written)
-    if whole_organization:
+    # Nothing read but frozen sources: the run learnt nothing worth keeping, and the state
+    # it would save could replace a good one.
+    read = [name for name in production.produced_by_source if name not in outcome.frozen_sources]
+    if whole_organization and not read:
+        logger.warning("No source was read and kept: the synchronization state is left as is")
+    elif whole_organization:
+        if integration.update_changed or integration.close_missing:
+            state.save_snapshots(production, plan, snapshot, snapshot_by_source, written)
         state.save_totals(totals, previous_totals, production, plan, outcome)
+        outcome.state_saved = True
 
     return outcome
 

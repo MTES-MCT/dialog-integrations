@@ -280,6 +280,7 @@ def test_the_json_result_carries_the_counters(monkeypatch, tmp_path):
                 "retained": 1,
             }
         ],
+        "state_saved": True,
     }
     assert json.loads(json.dumps(result)) == result
 

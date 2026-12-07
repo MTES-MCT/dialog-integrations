@@ -153,6 +153,26 @@ def test_a_batch_held_by_another_says_so_and_offers_no_release():
     assert "--force-deletions" not in report
 
 
+def test_updates_over_their_cap_are_flagged_with_their_release():
+    produced = {f"{PREFIX}{i}": digest(f"{PREFIX}{i}", max_speed=30) for i in "ab"}
+    snapshot = {f"{PREFIX}{i}": digest(f"{PREFIX}{i}", max_speed=50) for i in "ab"}
+    plan = reconcile(
+        produced,
+        list(produced),
+        snapshot,
+        identifier_prefix=PREFIX,
+        update_mode="changed",
+        max_updates=1,
+    )
+
+    report = report_for(plan, produced, snapshot=snapshot)
+    in_ci = report_for(plan, produced, snapshot=snapshot, environment="ci")
+
+    assert "--force-updates" in report
+    assert "--force-deletions" not in report
+    assert "relancer le workflow integrate, organization = co_paris, force_updates coché" in in_ci
+
+
 def test_an_organization_without_a_prefix_reads_as_creations_only():
     produced = {"B-1": digest("B-1")}
     plan = reconcile(produced, [], None)

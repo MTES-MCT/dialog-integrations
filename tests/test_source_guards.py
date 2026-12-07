@@ -159,6 +159,39 @@ def test_a_collapsed_source_is_frozen_until_released(monkeypatch, tmp_path):
     assert store.load().sources == {"a": 1, "b": 2}  # type: ignore[union-attr]
 
 
+def test_a_run_that_read_a_source_saves_its_state(monkeypatch, tmp_path):
+    integration = _integration(monkeypatch, tmp_path, [_source("a", A, [f"{A}kept"])], REMOTE)
+
+    outcome = integration.integrate_regulations()
+
+    assert outcome.state_saved is True
+    assert outcome.to_result()["state_saved"] is True
+    assert TotalsStore("co_test", target="test.invalid").load() is not None
+
+
+@pytest.mark.parametrize(
+    "rows, error", [(None, RuntimeError("export cut")), ([f"{A}0", f"{A}1"], None)]
+)
+def test_a_run_with_every_source_frozen_leaves_the_state_as_it_was(
+    monkeypatch, tmp_path, rows, error
+):
+    """A failed or collapsed export is no input: the state it would save says nothing."""
+    integration = _integration(
+        monkeypatch, tmp_path, [_source("a", A, rows, error=error)], REMOTE, update_changed=True
+    )
+    store = TotalsStore("co_test", target="test.invalid")
+    store.save(Totals(dialog_in_prefix=10, produced=10, sources={"a": 10}))
+    snapshot = SnapshotStore("co_test", "a", target="test.invalid")
+    before = store.path.read_bytes()
+
+    outcome = integration.integrate_regulations()
+
+    assert outcome.state_saved is False
+    assert "state_saved" not in outcome.to_result()
+    assert store.path.read_bytes() == before
+    assert not snapshot.exists()
+
+
 def test_a_small_source_is_frozen_only_under_a_lower_share():
     previous = Totals(dialog_in_prefix=0, produced=0, sources={"small": 9, "large": 30})
 

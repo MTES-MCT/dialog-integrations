@@ -142,12 +142,14 @@ def reconcile(
     max_deletions: int | None = None,
     max_closures: int | None = None,
     force_deletions: bool = False,
+    force_updates: bool = False,
     unbuilt: Iterable[str] = (),
     frozen_prefixes: Iterable[str] = (),
 ) -> ReconciliationPlan:
     """Split today's production into its batches.
 
-    `force_deletions` releases a held batch of deletions or closures. What could not be
+    `force_deletions` releases a held batch of deletions or closures, `force_updates` a
+    batch of updates over its cap. What could not be
     built (`unbuilt`, slices included) or sits under a frozen prefix is not taken for gone,
     even with `force_deletions`.
     """
@@ -197,7 +199,7 @@ def reconcile(
     to_delete = missing if delete_missing else ()
 
     creations = _batch(CREATE, to_create, max_creations)
-    updates = _batch(UPDATE, to_update, max_updates)
+    updates = _batch(UPDATE, to_update, max_updates, force_updates)
     waiting = creations.held or updates.held
 
     closures = None

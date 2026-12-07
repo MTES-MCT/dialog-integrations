@@ -56,6 +56,8 @@ class IntegrationOutcome:
     frozen_sources: dict[str, str] = field(default_factory=dict)
     volume_drops: dict[str, list[int]] = field(default_factory=dict)
     source_errors: dict[str, str] = field(default_factory=dict)
+    # The CI keeps the state of a run that fails only when this is set.
+    state_saved: bool = False
     report: str = ""
 
     @property
@@ -112,4 +114,6 @@ class IntegrationOutcome:
             result["integrated"]["rows"] = self.raw_rows
         if self.datasets:
             result["datasets"] = self.datasets
+        if self.state_saved:
+            result["state_saved"] = True
         return result
