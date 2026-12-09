@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from report.unread_texts import RecurringText, render_recurring
 from sync.digest import Digest, without_defaults
 from sync.plan import CLOSE, CREATE, DELETE, UPDATE, Batch, ReconciliationPlan
 
@@ -49,6 +50,8 @@ class SourceFunnel:
     metrics: dict[str, int] = field(default_factory=dict)
     # Rows each business rule applied to, by "label (nature)".
     rules: dict[str, int] = field(default_factory=dict)
+    # Texts not read costing more objects than the alert threshold.
+    unread: list[RecurringText] = field(default_factory=list)
 
 
 def diff_digests(old: Any, new: Any, path: str = "") -> list[tuple[str, Any, Any]]:
@@ -148,6 +151,7 @@ def render_report(
         if funnel.rules:
             applied = ", ".join(f"{name} : {count}" for name, count in funnel.rules.items())
             lines.append(f"    règles — {applied}")
+        lines += render_recurring(funnel.unread)
     if not funnels:
         lines.append("  (aucune source n'a produit de données)")
     for name, why in (frozen_sources or {}).items():

@@ -5,6 +5,7 @@ from enum import StrEnum
 
 import polars as pl
 
+from report.unread_texts import UnreadTexts
 from toolkit.transforms.pedestrian_area import PEDESTRIAN_AREA_SPEED
 
 from .free_text import Code, Explained, clauses, cut, cut_street_names, read_text, says_nothing
@@ -425,15 +426,22 @@ def _measure_gauges(row: dict) -> set[tuple[str | None, float]]:
     return {(dimension, m) for dimension in dimensions for m in metres}
 
 
-def judge_unread_titles(rows: pl.DataFrame, alive: pl.Series) -> pl.DataFrame:
+def judge_unread_titles(
+    rows: pl.DataFrame, alive: pl.Series, unread: UnreadTexts | None = None
+) -> pl.DataFrame:
     """Refuse the acts still alive whose title says more than their fields, or what their
     fields do not hold. The title is held against every measure and location of the act, those
     refused already included (a parking act whose only measure went is still a parking act)."""
     present = rows.filter(alive)["a_file_id"].unique().to_list()
     reasons: dict[int, str] = {}
+    clauses_not_read: list[tuple[str, ...]] = []
     for regulation, (title, act, explained) in _acts(
         rows.filter(pl.col("a_file_id").is_in(present))
     ).items():
-        if why := disagreement(read_title(title, explained), act):
+        reading = read_title(title, explained)
+        if why := disagreement(reading, act):
             reasons[regulation] = why
+            clauses_not_read.append(reading.unread)
+    if unread is not None:
+        unread.count("titres des arrêtés", clauses_not_read)
     return rows.with_columns(among(alive, by_key("a_file_id", reasons)).alias(UNREAD_TITLE.column))

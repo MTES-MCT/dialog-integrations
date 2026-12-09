@@ -15,6 +15,7 @@ from loguru import logger
 from api.dia_log_client.models import PostApiRegulationsAddBody
 from canonical.source import BaseDataSourceIntegration
 from report.sync_report import SourceFunnel
+from report.unread_texts import RecurringText, code_alert, log_recurring
 from run.datasets import dataset_label
 from sync.digest import Digest, compute_regulation_digest
 from sync.outcome import FAILED, PAUSED, IntegrationOutcome
@@ -41,6 +42,7 @@ class Production:
 def run_all(integration: BaseIntegration, outcome: IntegrationOutcome, limit_to) -> Production:
     production = Production()
     whole_organization = not limit_to
+    unread: list[RecurringText] = []
 
     for data_source in integration.data_sources:
         name = data_source.name or data_source.__name__
@@ -88,6 +90,8 @@ def run_all(integration: BaseIntegration, outcome: IntegrationOutcome, limit_to)
         metrics = source_metrics(source)
         outcome.source.update(metrics)
         outcome.source_alerts.extend(source.alerts)
+        recurring = log_recurring(name, source.unread_texts)
+        unread += recurring
         production.funnels.append(
             SourceFunnel(
                 name=name,
@@ -108,6 +112,7 @@ def run_all(integration: BaseIntegration, outcome: IntegrationOutcome, limit_to)
                 measures=num_measures,
                 metrics=metrics,
                 rules=dict(source.rule_counts),
+                unread=recurring,
             )
         )
 
@@ -122,6 +127,8 @@ def run_all(integration: BaseIntegration, outcome: IntegrationOutcome, limit_to)
             production.digests[identifier] = compute_regulation_digest(regulation)
             production.source_of[identifier] = name
 
+    if alert := code_alert(unread):
+        outcome.source_alerts.append(alert)
     return production
 
 
