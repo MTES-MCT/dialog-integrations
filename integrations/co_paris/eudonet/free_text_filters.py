@@ -8,6 +8,8 @@ from dataclasses import dataclass
 import polars as pl
 from loguru import logger
 
+from report.unread_texts import UnreadTexts
+
 from .citations import Authority, act_number_key, citations
 from .free_text import (
     TEMPLATE_PREFIX,
@@ -28,7 +30,6 @@ from .printed import (
     parameter_spans,
     place_forms,
 )
-from .recurring_formulas import report_recurring_formulas
 from .regulations import (
     TIME_LIMITED_KEYS,
     title_condition,
@@ -483,27 +484,29 @@ def _exemption(value: str) -> str:
     return re.sub(r"^(aux |des |les )?", "aux ", value.strip(), flags=re.IGNORECASE).lower()
 
 
-def _report(readings: list[tuple[FreeText, Reading]], alerts: list[str] | None) -> None:
-    for level, texts, team_label in (
-        (Level.ACT, "Regulation texts", "textes des arrêtés"),
-        (Level.MEASURE, "Measure texts", "textes des mesures"),
-        (Level.LOCATION, "Location texts", "textes des localisations"),
+def _count_unread(readings: list[tuple[FreeText, Reading]], unread: UnreadTexts) -> None:
+    """The sentences neither neutral nor blocking, by record: a blocking one is read."""
+    for level, label in (
+        (Level.ACT, "textes des arrêtés"),
+        (Level.MEASURE, "textes des mesures"),
+        (Level.LOCATION, "textes des localisations"),
     ):
         by_record: dict[int, list[str]] = defaultdict(list)
         for text, reading in readings:
             if text.level is level:
                 blocking = set(reading.blocking)
                 by_record[text.record] += [c for c in reading.unread if c not in blocking]
-        report_recurring_formulas(by_record.values(), texts, team_label, alerts)
+        unread.count(label, by_record.values())
 
 
 def judge_unread_texts(
-    rows: pl.DataFrame, alive: pl.Series, alerts: list[str] | None = None
+    rows: pl.DataFrame, alive: pl.Series, unread: UnreadTexts | None = None
 ) -> pl.DataFrame:
     """Read the free texts of the records still alive; refuse the act, measure or location a
     text not understood qualifies, and add what the texts understood say to `x_params`."""
     readings = [(text, read_text(text.text, text.explained)) for text in free_texts(rows, alive)]
-    _report(readings, alerts)
+    if unread is not None:
+        _count_unread(readings, unread)
     outcome = _apply(rows.filter(alive), readings)
 
     against = (pl.col("m_type") == LABEL_ONE_WAY) & pl.col("a_file_id").is_in(

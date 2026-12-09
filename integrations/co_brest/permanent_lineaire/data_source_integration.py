@@ -22,6 +22,7 @@ from api.dia_log_client.models import (
     MeasureTypeEnum as MTE,
 )
 from canonical.source import BaseDataSourceIntegration
+from report.unread_texts import UnreadTexts
 from toolkit.rules.rule import Nature, Outcome, Rule
 from toolkit.rules.vehicles import pedestrians_or_cycles_named
 from toolkit.transforms.local_time import start_of_local_day
@@ -171,7 +172,7 @@ class DataSourceIntegration(BaseDataSourceIntegration):
             raw_data.pipe(self.count_dataset_restrictions)
             .pipe(self.apply_rules, PEDESTRIANS_OR_CYCLES)
             .pipe(compute_measure_fields)
-            .pipe(discard_misleading_rows)
+            .pipe(discard_misleading_rows, self.unread_texts)
             .pipe(compute_period_fields)
             .pipe(compute_location_fields)
             .pipe(compute_vehicle_fields)
@@ -320,13 +321,22 @@ def compute_measure_fields(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def discard_misleading_rows(df: pl.DataFrame) -> pl.DataFrame:
+def discard_misleading_rows(df: pl.DataFrame, unread: UnreadTexts | None = None) -> pl.DataFrame:
     """Drop the rows DiaLog would publish wrong; each motive is counted on the whole input,
     not on what the previous ones left, so a row can count under several."""
+    not_read = ~text_reading("fully_read")
     motives = {
         "SENS neither 0 nor 1": ~pl.col("SENS").is_in([0, 1]).fill_null(False),
-        "free text in CONDITION or DESCR not read in full": ~text_reading("fully_read"),
+        "free text in CONDITION or DESCR not read in full": not_read,
     }
+    if unread is not None:
+        unread.count(
+            "CONDITION et DESCR",
+            (
+                [text for text in texts if not read_free_text(text)["fully_read"]]
+                for texts in df.filter(not_read).select("CONDITION", "DESCR").iter_rows()
+            ),
+        )
 
     counts = df.select(**{motive: rule.sum() for motive, rule in motives.items()}).row(
         0, named=True

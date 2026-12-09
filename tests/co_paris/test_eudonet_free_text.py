@@ -25,6 +25,7 @@ from integrations.co_paris.eudonet.verdicts import (
     UNREAD_LOCATION_TEXT,
     UNREAD_MEASURE_TEXT,
 )
+from report.unread_texts import UnreadTexts, code_alert
 from tests.co_paris.acts import everything, make_frame, make_row, pipeline
 from tests.co_paris.steps import (
     compute_measure_fields,
@@ -850,60 +851,65 @@ CONTRARY_PROVISIONS = (
 )
 
 
-def test_a_formula_not_understood_in_more_than_ten_acts_is_logged(captured_logs):
-    alerts: list[str] = []
-    out = discard_unread_texts(make_frame(*acts(11, a_articles=[DEAD_END])), alerts)
+def _recurring(unread: UnreadTexts) -> list[tuple[str, int]]:
+    return [(text.label, text.objects) for text in unread.recurring()]
+
+
+def test_a_formula_not_understood_in_more_than_ten_acts_is_counted():
+    unread = UnreadTexts()
+    out = discard_unread_texts(make_frame(*acts(11, a_articles=[DEAD_END])), unread)
     assert out.height == 0
-    assert any("Regulation texts: 11 records repeat a formula" in line for line in captured_logs)
-    assert alerts == []
+    assert _recurring(unread) == [("textes des arrêtés", 11)]
+    assert code_alert(unread.recurring()) is None
 
 
-def test_ten_acts_are_not_enough_to_report_a_formula(captured_logs):
-    discard_unread_texts(make_frame(*acts(10, a_articles=[DEAD_END])), [])
-    assert not any("repeat a formula" in line for line in captured_logs)
+def test_ten_acts_are_not_enough_to_report_a_formula():
+    unread = UnreadTexts()
+    discard_unread_texts(make_frame(*acts(10, a_articles=[DEAD_END])), unread)
+    assert unread.recurring() == []
 
 
-def test_a_formula_compares_without_its_digits(captured_logs):
+def test_a_formula_compares_without_its_digits():
     rows = [
         {**row, "a_articles": [f"Une mise en impasse est instaurée au droit du n° {i}."]}
         for i, row in enumerate(acts(11), start=1)
     ]
-    discard_unread_texts(make_frame(*rows), [])
-    assert any("11 records repeat a formula" in line for line in captured_logs)
+    unread = UnreadTexts()
+    discard_unread_texts(make_frame(*rows), unread)
+    assert _recurring(unread) == [("textes des arrêtés", 11)]
 
 
 def test_beyond_a_hundred_acts_the_team_is_alerted():
-    alerts: list[str] = []
-    discard_unread_texts(make_frame(*acts(101, a_articles=[DEAD_END])), alerts)
-    assert alerts == [
+    unread = UnreadTexts()
+    discard_unread_texts(make_frame(*acts(101, a_articles=[DEAD_END])), unread)
+    assert code_alert(unread.recurring()) == (
         "texte libre présent à de très nombreuses reprises (textes des arrêtés : "
-        "1 formule au-delà de 100) ; à prendre en compte dans le code"
-    ]
+        "1 modèle au-delà de 100) ; à prendre en compte dans le code"
+    )
 
 
-def test_a_neutral_formula_is_never_reported(captured_logs):
-    alerts: list[str] = []
+def test_a_neutral_formula_is_never_reported():
+    unread = UnreadTexts()
     rows = acts(101, a_articles=[CONTRARY_PROVISIONS])
-    assert discard_unread_texts(make_frame(*rows), alerts).height == 101
-    assert not any("repeat a formula" in line for line in captured_logs)
-    assert alerts == []
+    assert discard_unread_texts(make_frame(*rows), unread).height == 101
+    assert unread.recurring() == []
 
 
-def test_a_blocking_formula_drops_the_act_without_being_reported(monkeypatch, captured_logs):
+def test_a_blocking_formula_drops_the_act_without_being_reported(monkeypatch):
     monkeypatch.setitem(
         free_text.BLOCKING_FORMULAS, "contrary provisions", r"abrogent et remplacent"
     )
-    alerts: list[str] = []
+    unread = UnreadTexts()
     rows = acts(101, a_articles=[CONTRARY_PROVISIONS])
-    assert discard_unread_texts(make_frame(*rows), alerts).height == 0
-    assert not any("repeat a formula" in line for line in captured_logs)
-    assert alerts == []
+    assert discard_unread_texts(make_frame(*rows), unread).height == 0
+    assert unread.recurring() == []
 
 
-def test_a_recurring_measure_text_is_logged(captured_logs):
+def test_a_recurring_measure_text_is_counted():
+    unread = UnreadTexts()
     rows = acts(11, m_paragraph="les caravanes et auto-caravanes au droit du n° 3")
-    assert discard_unread_texts(make_frame(*rows), []).height == 0
-    assert any("Measure texts: 11 records repeat a formula" in line for line in captured_logs)
+    assert discard_unread_texts(make_frame(*rows), unread).height == 0
+    assert _recurring(unread) == [("textes des mesures", 11)]
 
 
 @pytest.mark.parametrize(

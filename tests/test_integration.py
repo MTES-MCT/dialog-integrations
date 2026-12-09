@@ -837,3 +837,29 @@ def test_an_alert_raised_by_a_source_reaches_the_result(monkeypatch, tmp_path):
     result = integration.integrate_regulations().to_result()
 
     assert result["source_alerts"] == ["texte libre présent à de très nombreuses reprises"]
+
+
+def test_a_text_not_read_reaches_the_report_then_the_team_past_its_thresholds(
+    monkeypatch, tmp_path
+):
+    integration = _build_integration(
+        monkeypatch, tmp_path, measure_rows([f"{PREFIX}a"]), [], identifier_prefix=PREFIX
+    )
+
+    def compute_clean_data(self, raw_data):
+        self.unread_texts.count("CONDITION", ["sauf livraisons"] * 101)
+        self.unread_texts.count("DESCR", [f"en épis sur {i} m" for i in range(11)])
+        self.unread_texts.count("DESCR", ["une seule fois"] * 10)
+        return raw_data
+
+    monkeypatch.setattr(integration.data_sources[0], "compute_clean_data", compute_clean_data)
+
+    outcome = integration.integrate_regulations()
+
+    assert outcome.source_alerts == [
+        "texte libre présent à de très nombreuses reprises (CONDITION : 1 modèle au-delà "
+        "de 100) ; à prendre en compte dans le code"
+    ]
+    assert "texte non lu (CONDITION), 101 écartés : « sauf livraisons »" in outcome.report
+    assert "texte non lu (DESCR), 11 écartés : « en épis sur 0 m »" in outcome.report
+    assert "une seule fois" not in outcome.report

@@ -64,6 +64,7 @@ from integrations.co_paris.eudonet.verdicts import (
     Check,
     Status,
 )
+from report.unread_texts import UnreadTexts
 
 MEASURE_CHECKS = (
     NO_MEASURE,
@@ -119,8 +120,8 @@ def compute_measure_fields(df: pl.DataFrame) -> pl.DataFrame:
     return drop_refused(judge_measure_fields(df), *MEASURE_CHECKS)
 
 
-def discard_unread_texts(df: pl.DataFrame, alerts: list[str] | None = None) -> pl.DataFrame:
-    return drop_refused(judge_unread_texts(df, every_row_alive(df), alerts), *UNREAD_TEXTS)
+def discard_unread_texts(df: pl.DataFrame, unread: UnreadTexts | None = None) -> pl.DataFrame:
+    return drop_refused(judge_unread_texts(df, every_row_alive(df), unread), *UNREAD_TEXTS)
 
 
 def discard_unread_titles(df: pl.DataFrame) -> pl.DataFrame:

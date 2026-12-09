@@ -6,6 +6,7 @@ from loguru import logger
 
 from api.dia_log_client import Client
 from canonical.regulation_measure import RegulationMeasure, unknown_canonical_columns
+from report.unread_texts import UnreadTexts
 from settings import OrganizationSettings
 from toolkit.rules.apply import RulesResult, apply_rules, log_rule, rule_verdicts
 from toolkit.rules.common import COMMON_RULES, CONTRACT_RULES
@@ -51,6 +52,8 @@ class BaseDataSourceIntegration:
         self.rule_counts: dict[str, int] = {}
         self._applied_codes: set[str] = set()
         self.alerts: list[str] = []
+        # The texts of the objects left out because the source could not read them.
+        self.unread_texts = UnreadTexts()
 
     @property
     def organization(self) -> str:

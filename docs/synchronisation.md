@@ -84,4 +84,14 @@ Une source de données peut publier ses propres volumétries en renseignant `sel
 
 ## Alertes d'une source
 
-Une source peut ajouter à `self.alerts: list[str]` une phrase en français, destinée à l'équipe. Chaque alerte part dans le résultat (`"source_alerts"`) et s'affiche dans le message Tchap, précédée de ⚠️. À réserver à ce qui demande une action : le message doit rester court. Paris s'en sert pour les formules de texte libre répétées plus de 100 fois sans statut (`integrations/co_paris/eudonet/recurring_formulas.py`).
+Une source peut ajouter à `self.alerts: list[str]` une phrase en français, destinée à l'équipe. Chaque alerte part dans le résultat (`"source_alerts"`) et s'affiche dans le message Tchap, précédée de ⚠️. À réserver à ce qui demande une action : le message doit rester court.
+
+## Textes non lus
+
+Quand une source écarte un objet (arrêté, mesure, ligne) parce qu'elle ne sait pas lire l'un de ses textes, elle compte ces textes dans `self.unread_texts` (`report/unread_texts.py`) : `self.unread_texts.count("<ce qui n'est pas lu>", textes_par_objet)`. Les textes sont regroupés par modèle (casse, espaces et chiffres ignorés) et comptés une fois par objet écarté.
+
+- Au-delà de 10 objets, le modèle est journalisé et listé dans le rapport de synchronisation (les 5 plus coûteux par source) : on peut l'apprendre dans le code.
+- Au-delà de 100, une seule alerte par organisation part dans le message Tchap : il faut l'apprendre.
+- En dessous de 10, l'objet est écarté sans bruit : la qualité d'abord.
+
+Un texte lu et refusé exprès (une formule bloquante, une valeur hors périmètre) n'est pas compté. Paris et Brest s'en servent.

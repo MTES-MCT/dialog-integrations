@@ -15,6 +15,7 @@ from integrations.co_brest.permanent_lineaire.data_source_integration import (
     compute_regulation_fields,
 )
 from integrations.co_brest.permanent_lineaire.schema import Schema
+from report.unread_texts import UnreadTexts
 from toolkit.rules.apply import apply_rules
 from toolkit.rules.vehicles import THRESHOLD_MISSING
 
@@ -364,6 +365,25 @@ def test_discard_misleading_rows():
         "time-slot",
         "neutral-note",
     ]
+
+
+def test_the_texts_not_read_are_counted_by_model_the_read_ones_left_out():
+    from integrations.co_brest.permanent_lineaire.data_source_integration import (
+        discard_misleading_rows,
+    )
+
+    rows = [
+        (f"slot-{i}", 0, f"les lundis de {i}h à 9h, livraisons", "sauf desserte locale")
+        for i in range(1, 12)
+    ] + [("read", 0, "interdit de 22H à 7H", None)]
+    df = pl.DataFrame(rows, schema=["NOARR", "SENS", "CONDITION", "DESCR"], orient="row")
+    unread = UnreadTexts()
+
+    assert discard_misleading_rows(df, unread)["NOARR"].to_list() == ["read"]
+
+    [text] = unread.recurring()
+    assert (text.label, text.objects) == ("CONDITION et DESCR", 11)
+    assert text.example == "les lundis de 1h à 9h, livraisons"
 
 
 def test_a_limit_without_its_own_threshold_reaches_the_rules_without_any():
