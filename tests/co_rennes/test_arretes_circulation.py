@@ -68,8 +68,9 @@ def test_one_regulation_per_order_and_one_measure_per_label(clean):
         "RM-AC-47652": [("noEntry", 1)],
         "RM-AC-47654": [("noEntry", 1)],
         "RM-AC-47868": [("alternateRoad", 1)],
-        # Its ban holds "voie Sud sens Ouest Est", one way.
-        "RM-AC-48849": [("noEntry", 1), ("parkingProhibited", 1)],
+        # Its ban holds "voie Sud sens Ouest Est", one way; its parking ban, written the same
+        # way, names a side of the road: left out.
+        "RM-AC-48849": [("noEntry", 1)],
         "RM-AC-49195": [("noEntry", 1)],
     }
 
@@ -85,11 +86,11 @@ def test_each_left_out_row_is_counted_under_its_rule(source, clean):
         "gabarit ou poids lourds sans seuil": 1,
         "piétons ou cycles visés, ou voie qui leur est réservée": 1,
         "jours ou horaires non lus": 2,
-        "sens, exception ou horaire écrit dans la localisation": 1,
+        "sens, exception ou horaire écrit dans la localisation": 3,
         "restriction d'un seul sens sur un tracé en plusieurs morceaux": 2,
     }
     # A copy of a stretch under the same measure of the same order is not a restriction.
-    assert (source.dataset_restrictions, source.retained_restrictions) == (28, 17)
+    assert (source.dataset_restrictions, source.retained_restrictions) == (29, 16)
 
 
 def test_a_speed_comes_from_the_label_or_its_column_never_by_default(source, clean):
@@ -100,8 +101,32 @@ def test_a_speed_comes_from_the_label_or_its_column_never_by_default(source, cle
     )
 
     assert speeds == {"RM-AC-2810": 30, "RM-AC-37120": 20, "RM-AC-13791": 5, "RM-AC-23569": 50}
-    # "50km/h dans le sens entrant vers l'agglomération" holds one way: not read.
-    assert "RM-AC-13376" not in set(clean["regulation_identifier"])
+    # "50km/h dans le sens entrant vers l'agglomération" holds one way: not read. Nor
+    # "dans le sens entrant" written in the location.
+    assert not {"RM-AC-13376", "RM-AC-32265"} & set(clean["regulation_identifier"])
+
+
+def test_a_speed_written_with_a_cardinal_way_holds_that_way_along_the_drawing(source):
+    raw = source.fetch_raw_data()
+    # Drawn from north to south.
+    speed = raw.filter(pl.col("id_arrete") == 32265)
+    ways = pl.concat(
+        speed.with_columns(
+            id_arrete=pl.lit(n, speed["id_arrete"].dtype),
+            localisation=pl.lit(f"Route départementale 27, dans le sens {way}"),
+        )
+        for n, way in ((1, "nord-sud"), (2, "sud-nord"))
+    )
+    source.fetch_raw_data = lambda: ways  # type: ignore[method-assign]
+
+    clean = source.compute_data_regulations()
+
+    assert clean.select("regulation_identifier", "location_direction").sort(
+        "regulation_identifier"
+    ).rows() == [
+        ("RM-AC-1", "A_TO_B"),
+        ("RM-AC-2", "B_TO_A"),
+    ]
 
 
 def test_a_pedestrian_area_bans_entry_except_local_access(clean):
@@ -147,7 +172,7 @@ def test_the_subject_follows_the_category_of_the_order(clean):
 
     assert subjects["RM-AC-48849"] == (
         "roadMaintenance",
-        "Travaux – Circulation interdite, Interdiction de stationnement – Rennes",
+        "Travaux – Circulation interdite – Rennes",
     )
     assert subjects["RM-AC-45735"][0] == "roadMaintenance"
     assert subjects["RM-AC-28701"] == (

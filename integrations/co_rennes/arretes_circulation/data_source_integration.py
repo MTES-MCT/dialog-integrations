@@ -123,6 +123,13 @@ ONE_WAY_TYPES = {"sens unique": ONE_WAY, "sens interdit": NO_ENTRY}
 # measure, which DiaLog would publish whole.
 NAMES_A_DIRECTION = r"(?i)\bsens\b"
 NAMES_AN_EXCEPTION_OR_HOURS = r"(?i)\bsauf\b|\b\d{1,2} ?h\b|\bde \d{1,2}h"
+# A cardinal way written in `localisation` is read against the drawing (`compute_direction`);
+# any other way leaves the row out: "dans le sens entrant" on 15 speed limits (2026-12-14),
+# drawn in up to 89 pieces with both-way stretches mixed in.
+WAY_IN_LOCATION = (NO_ENTRY, ONE_WAY, SPEED_LIMITATION)
+# Any way at all leaves these out: an alternation has no single way, and a parking ban written
+# for one way (4 rows on 2026-12-14) names a side of the road we do not read.
+NO_WAY_READ = (MeasureTypeEnum.ALTERNATEROAD.value, MeasureTypeEnum.PARKINGPROHIBITED.value)
 
 # What sets a row's measure apart from another of the same label on the same stretch.
 MEASURE_VALUES = ("direction", "limite_vitesse", "vehicule_concerne", "jours_horaires")
@@ -169,8 +176,8 @@ LOCATION_TEXT_QUALIFIES = Rule(
     outcome=Outcome.DROP,
     valid=~(
         (
-            pl.col("measure_type_").is_in([NO_ENTRY, MeasureTypeEnum.ALTERNATEROAD.value, ONE_WAY])
-            & pl.when(pl.col("measure_type_").is_in([NO_ENTRY, ONE_WAY]))
+            pl.col("measure_type_").is_in([*WAY_IN_LOCATION, *NO_WAY_READ])
+            & pl.when(pl.col("measure_type_").is_in(WAY_IN_LOCATION))
             .then(without_way(pl.col("localisation")))
             .otherwise(pl.col("localisation"))
             .str.replace_all(BOTH_WAYS, "")
@@ -478,9 +485,9 @@ def compute_direction(df: pl.DataFrame, headings: list[tuple[float, float] | Non
     """`BOTH`, or the way a restriction holds along the drawing; null when a way is written
     but cannot be read against the drawing.
 
-    A "sens interdit" or "sens unique" holds the way it is drawn (`ONE_WAY_TYPES`); a ban,
-    the way its location, vehicles or hours write (`dans le sens sud-nord`). A way written
-    on a "sens interdit" or "sens unique" must agree with the drawing.
+    A "sens interdit" or "sens unique" holds the way it is drawn (`ONE_WAY_TYPES`); a ban or
+    a speed limit, the way its location, vehicles or hours write (`dans le sens sud-nord`).
+    A way written on a "sens interdit" or "sens unique" must agree with the drawing.
     """
     directions = []
     for row, heading in zip(
@@ -498,7 +505,7 @@ def compute_direction(df: pl.DataFrame, headings: list[tuple[float, float] | Non
         one_way = row["mesure"] == ONE_WAY_LABEL
         drawn = DirectionEnum.A_TO_B.value if row["direction"] in ONE_WAY_TYPES else None
         texts = [row["vehicule_concerne"], row["jours_horaires"]]
-        if row["measure_type_"] in (NO_ENTRY, ONE_WAY):
+        if row["measure_type_"] in WAY_IN_LOCATION:
             texts.append(row["localisation"])
         written = [text for text in texts if text and CARDINAL_WAY.search(text)]
         if not written:
