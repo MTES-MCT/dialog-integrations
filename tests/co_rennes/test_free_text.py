@@ -16,6 +16,7 @@ from integrations.co_rennes.arretes_circulation.free_text import (
         ("50 km/H dans les deux sens de circulation", 50),
         ("50km/h dans le sens entrant vers l'agglomération", None),
         ("50km/h sur une ditance de 150 ml à partir de l'entrée d'agglomération,", None),
+        ("500 km/h", None),
     ],
 )
 def test_a_speed_is_read_only_alone(text, speed):

@@ -47,7 +47,11 @@ from toolkit.rules.location import (
 )
 from toolkit.rules.measure import SPEED_MISSING
 from toolkit.rules.rule import Nature, Outcome, Rule
-from toolkit.rules.vehicles import HEAVYWEIGHT_BELOW_HEAVY_GOODS, pedestrians_or_cycles_named
+from toolkit.rules.vehicles import (
+    HEAVYWEIGHT_BELOW_HEAVY_GOODS,
+    NAMES_PEDESTRIANS_OR_CYCLES,
+    pedestrians_or_cycles_named,
+)
 from toolkit.transforms.copies import drop_copies
 from toolkit.transforms.geometry import to_geojson
 from toolkit.transforms.local_time import (
@@ -121,6 +125,14 @@ NO_WAY_READ = (MeasureTypeEnum.ALTERNATEROAD.value, MeasureTypeEnum.PARKINGPROHI
 
 MEASURE_VALUES = ("direction", "limite_vitesse", "vehicule_concerne", "jours_horaires")
 
+# Published, but worth a look: a parking ban on one side of the road goes out on the whole
+# stretch, and a speed or a lane in `localisation` may hold on part of it (10 rows of 8
+# orders on 2026-12-14).
+NAMES_A_SIDE_OR_A_SPEED = (
+    r"(?i)\b(?:c[oô]té|rive|chaussée|voie)\s+(?:nord|sud|est|ouest|pair|impair)\b"
+    r"|\d+\s*km\s*/\s*h"
+)
+
 ORDER_MISSING = Rule(
     code="ORDER_MISSING",
     label="ligne sans arrêté",
@@ -136,6 +148,16 @@ NATURE_UNKNOWN = Rule(
     outcome=Outcome.DROP,
     valid=pl.col("type").is_in([PERMANENT, TEMPORARY]).fill_null(False)
     & ((pl.col("type") == TEMPORARY) | pl.col("date_fin").is_null()),
+)
+
+# A date the layer serves in another format would date a permanent order when first written.
+DATE_UNREAD = Rule(
+    code="DATE_UNREAD",
+    label="date de début ou de fin illisible",
+    nature=Nature.DATA_DEFECT,
+    outcome=Outcome.DROP,
+    valid=(pl.col("date_debut").is_null() | pl.col("_start").is_not_null())
+    & (pl.col("date_fin").is_null() | pl.col("_end").is_not_null()),
 )
 
 # 2026-12-13: speeds of 50 and 70 on one stretch (2 orders), a "sens interdit" and a "sens
@@ -196,7 +218,7 @@ VEHICLES_UNREAD = Rule(
     outcome=Outcome.DROP,
     valid=pl.col("vehicule_concerne").is_null()
     | pl.col("_vehicles").struct.field("read").fill_null(False)
-    | pl.col("vehicule_concerne").str.contains(r"(?i)piéton|cycl"),
+    | pl.col("vehicule_concerne").str.contains(NAMES_PEDESTRIANS_OR_CYCLES),
 )
 
 HOURS_UNREAD = Rule(
@@ -210,7 +232,7 @@ HOURS_UNREAD = Rule(
 
 WAY_UNREAD = Rule(
     code="WAY_UNREAD",
-    label="sens de circulation non lu, ou contraire au tracé ou au sens déclaré",
+    label="sens de circulation non lu, contraire au tracé ou au sens déclaré, ou sans objet",
     nature=Nature.DATA_DEFECT,
     outcome=Outcome.DROP,
     valid=pl.col("location_direction").is_not_null(),
@@ -226,9 +248,18 @@ ONE_WAY_MULTILINE = Rule(
     | ~pl.col("location_geometry").str.contains('"MultiLineString"').fill_null(False),
 )
 
+LOCATION_TO_CHECK = Rule(
+    code="LOCATION_TO_CHECK",
+    label="côté de la voie ou vitesse écrits dans la localisation",
+    nature=Nature.SUSPICIOUS,
+    outcome=Outcome.FLAG,
+    valid=~pl.col("localisation").str.contains(NAMES_A_SIDE_OR_A_SPEED).fill_null(False),
+)
+
 ROW_RULES = (
     ORDER_MISSING,
     NATURE_UNKNOWN,
+    DATE_UNREAD,
     MEASURE_OUT_OF_MODEL,
     SAME_STRETCH_CONTRADICTS,
     SPEED_MISSING,
@@ -294,6 +325,7 @@ class DataSourceIntegration(BaseDataSourceIntegration):
             .pipe(count_unread_texts, self.unread_texts)
             .pipe(self.apply_rules, *ROW_RULES)
             .pipe(self.count_retained_restrictions)
+            .pipe(self.flag, LOCATION_TO_CHECK)
             # On the rows published: an order's title names what goes out.
             .with_columns(regulation_title(), measure_group_key())
             .pipe(
@@ -302,6 +334,11 @@ class DataSourceIntegration(BaseDataSourceIntegration):
                 twin_group_key=pl.lit(f"{PEDESTRIAN_AREA} 5 km/h"),
             )
         )
+
+    def flag(self, df: pl.DataFrame, rule: Rule) -> pl.DataFrame:
+        """Counted on the rows that go out only."""
+        self.rule_fails(df, [rule], among=pl.Series([True] * df.height))
+        return df
 
 
 def fetch_layer() -> pl.DataFrame:
@@ -487,6 +524,12 @@ def compute_direction(df: pl.DataFrame, headings: list[tuple[float, float] | Non
         if not written:
             directions.append(drawn if one_way else DirectionEnum.BOTH.value)
             continue
+        # "autorisé" names the way traffic goes: on a ban, the way it does not hold.
+        if row["measure_type_"] in NO_WAY_READ or (
+            row["measure_type_"] != ONE_WAY and any(_allowed(text) for text in written)
+        ):
+            directions.append(None)
+            continue
         ways = {read_way(text) for text in written}
         way = ways.pop() if len(ways) == 1 else None
         along = _along(way, heading)
@@ -494,6 +537,10 @@ def compute_direction(df: pl.DataFrame, headings: list[tuple[float, float] | Non
             along = None
         directions.append(along)
     return pl.Series("location_direction", directions, dtype=pl.String)
+
+
+def _allowed(text: str) -> bool:
+    return any("autoris" in way.group(0).lower() for way in CARDINAL_WAY.finditer(text))
 
 
 def _along(way: tuple[float, float] | None, heading: tuple[float, float] | None) -> str | None:
@@ -596,6 +643,8 @@ def measure_group_key() -> pl.Expr:
     return pl.concat_str(
         [
             pl.col("mesure"),
+            # "Sens interdit (ou sens unique)" is either type.
+            pl.col("measure_type_"),
             pl.col("measure_max_speed").cast(pl.String),
             pl.col("vehicle_heavyweight_max_weight").cast(pl.String),
             pl.col("period_start_date"),

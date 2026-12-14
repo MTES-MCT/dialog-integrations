@@ -44,8 +44,10 @@ _SPEED = r"(?i)^\s*(\d{2,3})\s*km\s*/\s*h\s*$"
 
 
 def read_speed(text: pl.Expr) -> pl.Expr:
-    """`50 km/h`, alone or in both ways, as 50; any other wording as null."""
-    return text.str.replace_all(BOTH_WAYS, "").str.extract(_SPEED, 1).cast(pl.Int64)
+    """`50 km/h`, alone or in both ways, as 50; any other wording, or a speed no road
+    carries, as null."""
+    speed = text.str.replace_all(BOTH_WAYS, "").str.extract(_SPEED, 1).cast(pl.Int64)
+    return pl.when(speed.is_between(5, 130)).then(speed)
 
 
 _WEIGHT = r"(\d+(?:[.,]\d+)?)\s*(?:t|tonnes?)\b\.?"

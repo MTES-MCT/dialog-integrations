@@ -9,6 +9,9 @@ from shapely.geometry import box
 
 from integrations.co_rennes.arretes_circulation import data_source_integration
 from integrations.co_rennes.arretes_circulation.data_source_integration import (
+    DATE_UNREAD,
+    VEHICLES_UNREAD,
+    WAY_UNREAD,
     DataSourceIntegration,
 )
 from integrations.co_rennes.integration import Integration
@@ -85,6 +88,8 @@ def test_each_left_out_row_is_counted_under_its_rule(source, clean):
         "jours ou horaires non lus": 2,
         "sens, exception ou horaire écrit dans la localisation": 3,
         "restriction d'un seul sens sur un tracé en plusieurs morceaux": 2,
+        # Flagged, still published: "voie Sud".
+        "côté de la voie ou vitesse écrits dans la localisation": 1,
     }
     # A copy of a stretch under the same measure of the same order is not a restriction.
     assert (source.dataset_restrictions, source.retained_restrictions) == (29, 16)
@@ -270,6 +275,38 @@ def test_rows_differing_in_speed_or_hours_are_measures_of_their_own(source):
     (regulation,) = regulations(source.compute_data_regulations()).values()
 
     assert sorted(m.max_speed for m in regulation.measures) == [50, 50, 70]  # type: ignore[union-attr]
+
+
+def test_a_sens_unique_and_a_sens_interdit_of_one_order_are_measures_of_their_own(source):
+    raw = source.fetch_raw_data()
+    one_order = raw.filter(pl.col("id_arrete").is_in([3635, 3672])).with_columns(
+        id_arrete=pl.lit(3635, raw["id_arrete"].dtype)
+    )
+    source.fetch_raw_data = lambda: one_order  # type: ignore[method-assign]
+
+    (regulation,) = regulations(source.compute_data_regulations()).values()
+
+    assert sorted(str(m.type_) for m in regulation.measures) == ["noEntry", "oneWay"]  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("order", "column", "text", "rule"),
+    [
+        # "autorisé" names the way traffic goes, not the way a ban holds.
+        (47654, "jours_horaires", "autorisé en ouest-est", WAY_UNREAD),
+        # A parking ban or an alternation holds on no single way.
+        (45735, "jours_horaires", "dans le sens Ouest / Est", WAY_UNREAD),
+        (47654, "vehicule_concerne", "cyclomoteurs", VEHICLES_UNREAD),
+        (28701, "date_debut", "01/03/2025", DATE_UNREAD),
+    ],
+)
+def test_a_text_that_cannot_hold_leaves_its_row_out(source, order, column, text, rule):
+    raw = source.fetch_raw_data()
+    row = raw.filter(pl.col("id_arrete") == order).with_columns(pl.lit(text).alias(column))
+    source.fetch_raw_data = lambda: row  # type: ignore[method-assign]
+
+    assert source.compute_data_regulations().is_empty()
+    assert {key.rsplit(" (", 1)[0]: n for key, n in source.rule_counts.items()} == {rule.label: 1}
 
 
 def test_a_narrowing_is_published_as_the_speed_it_sets(source):
