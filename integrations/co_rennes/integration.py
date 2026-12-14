@@ -1,12 +1,5 @@
-"""Rennes Métropole.
-
-`arretes_circulation` (`RM-AC-`) reads the orders of the roads department's software and is
-kept in sync: what leaves the layer is closed, the history kept, like Lyon.
-
-The earlier sources `travaux_voirie` and `circulation_interdite` (2026-12-07: not coming
-back) were additive, without a prefix: what they created in DiaLog stays untouched, outside
-`RM-`.
-"""
+"""Rennes Métropole. What the earlier additive sources `travaux_voirie` and
+`circulation_interdite` created, without a prefix, stays untouched outside `RM-`."""
 
 from api.dia_log_client.models import PostApiRegulationsAddBodyStatus
 from run.organization import BaseIntegration

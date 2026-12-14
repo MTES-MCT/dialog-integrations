@@ -1,13 +1,8 @@
-"""Rennes Métropole: traffic orders from the roads department's software (WFS layer
-`trp_rout:arretes_circulation`).
+"""Rennes Métropole traffic orders (WFS layer `trp_rout:arretes_circulation`), one row per
+measure of an order on one stretch.
 
-A row is one measure of an order on one stretch. `id_arrete` is the order: category, nature
-and dates are the same on all its rows (2026-11-23 and 2026-11-29). One regulation per
-order, `RM-AC-{id_arrete}`, its rows grouped into one measure per label and per value
-(speed, vehicles, hours). `id_arrete` did not change from 2026-12-04 to 2026-12-13.
-
-Speed, vehicles and hours come in free text (`free_text.py`): a text not read in full
-leaves its row out, and is counted in `unread_texts`.
+`id_arrete` is the order: its category, nature and dates were the same on all its rows
+(2026-11-23, 2026-11-29), and it did not change from 2026-12-04 to 2026-12-13.
 """
 
 import math
@@ -88,7 +83,7 @@ SPEED_LIMIT = "Limitation de vitesse"
 PEDESTRIAN_AREA = "Aire piétonne"
 ONE_WAY_LABEL = "Sens interdit (ou sens unique)"
 # DiaLog has no narrowed lane, but the speed `limite_vitesse` sets on it is a speed limit
-# (37 rows on 2026-12-13, 30 km/h mostly). Without a readable speed, out of DiaLog's types.
+# (37 rows on 2026-12-13, 30 km/h mostly).
 SPEED_ONLY = (
     "Rétrécissement temporaire de largeur de voie",
     "Rétrécissement de largeur de voie",
@@ -96,8 +91,6 @@ SPEED_ONLY = (
 )
 # A category or a gauge: `vehicule_concerne` names it, or `THRESHOLD_MISSING` drops it.
 VEHICLE_LIMITS = ("Limitation catégorielle", "Limitation dimensionnelle")
-# Label -> (type, speed). A label missing here is outside DiaLog's types; "Limitation de
-# vitesse" reads its speed from `limite_vitesse`.
 MEASURES: dict[str, tuple[str, int | None]] = {
     "Circulation interdite": (NO_ENTRY, None),
     "Interruption de circulation événements": (NO_ENTRY, None),
@@ -108,30 +101,24 @@ MEASURES: dict[str, tuple[str, int | None]] = {
     "Zone de rencontre": (SPEED_LIMITATION, 20),
     SPEED_LIMIT: (SPEED_LIMITATION, None),
     PEDESTRIAN_AREA: (NO_ENTRY, None),
-    # `direction` says which: `ONE_WAY_TYPES`.
-    ONE_WAY_LABEL: (ONE_WAY, None),
     **{label: (NO_ENTRY, None) for label in VEHICLE_LIMITS},
 }
 
-# The type the producer names, never one turned into the other: a "sens interdit" is a ban
-# the way the line is drawn, a "sens unique" the way traffic goes. Drawn the way `direction`
-# names: checked against OpenStreetMap on 2026-11-30, 20 of 22 and 13 of 14 lines that could
-# be matched agree.
+# Kept as the producer names it, both held the way the line is drawn: checked against
+# OpenStreetMap on 2026-11-30, 20 of 22 and 13 of 14 matched lines agree.
 ONE_WAY_TYPES = {"sens unique": ONE_WAY, "sens interdit": NO_ENTRY}
 
 # `localisation` describes the stretch; a direction, an exception or hours there change the
 # measure, which DiaLog would publish whole.
 NAMES_A_DIRECTION = r"(?i)\bsens\b"
 NAMES_AN_EXCEPTION_OR_HOURS = r"(?i)\bsauf\b|\b\d{1,2} ?h\b|\bde \d{1,2}h"
-# A cardinal way written in `localisation` is read against the drawing (`compute_direction`);
-# any other way leaves the row out: "dans le sens entrant" on 15 speed limits (2026-12-14),
-# drawn in up to 89 pieces with both-way stretches mixed in.
+# Only a cardinal way is read here: "dans le sens entrant" (15 speed limits on 2026-12-14) is
+# drawn in up to 89 pieces, both-way stretches mixed in.
 WAY_IN_LOCATION = (NO_ENTRY, ONE_WAY, SPEED_LIMITATION)
 # Any way at all leaves these out: an alternation has no single way, and a parking ban written
 # for one way (4 rows on 2026-12-14) names a side of the road we do not read.
 NO_WAY_READ = (MeasureTypeEnum.ALTERNATEROAD.value, MeasureTypeEnum.PARKINGPROHIBITED.value)
 
-# What sets a row's measure apart from another of the same label on the same stretch.
 MEASURE_VALUES = ("direction", "limite_vitesse", "vehicule_concerne", "jours_horaires")
 
 ORDER_MISSING = Rule(
@@ -230,7 +217,7 @@ WAY_UNREAD = Rule(
 )
 
 # A line in several pieces has no first and last point to orient it.
-ONE_WAY_UNORIENTED = Rule(
+ONE_WAY_MULTILINE = Rule(
     code="ONE_WAY_MULTILINE",
     label="restriction d'un seul sens sur un tracé en plusieurs morceaux",
     nature=Nature.DIALOG_LIMIT,
@@ -253,7 +240,7 @@ ROW_RULES = (
     LOCATION_TEXT_QUALIFIES,
     GEOMETRY_MISSING,
     WAY_UNREAD,
-    ONE_WAY_UNORIENTED,
+    ONE_WAY_MULTILINE,
     OUTSIDE_PERIMETER,
     extends_outside_perimeter(pl.col("_extends_outside")),
 )
@@ -265,7 +252,6 @@ class DataSourceIntegration(BaseDataSourceIntegration):
     identifier_prefix = IDENTIFIER_PREFIX
     disabled_rules = {"ONE_DIRECTION": "one-way rows held the way they are drawn (ONE_WAY_TYPES)"}
 
-    # One measure per label and value of an order, carrying all its stretches.
     group_locations_by_measure = True
 
     perimeter: Perimeter | None = None
@@ -374,8 +360,7 @@ def compute_measure_fields(df: pl.DataFrame) -> pl.DataFrame:
             f"{unmapped.height} rows outside DiaLog's types: "
             + ", ".join(f"{label} ({n})" for label, n in counts)
         )
-    # Among the rows DiaLog could take: a narrowing without its speed does not contradict
-    # the same narrowing with one.
+    # A narrowing without its speed does not contradict the same narrowing with one.
     values = pl.when(pl.col("measure_type_").is_not_null()).then(pl.struct(*MEASURE_VALUES))
     return df.with_columns(
         _contradicted=values.drop_nulls().n_unique().over("id_arrete", "mesure", "geometry") > 1
@@ -409,13 +394,9 @@ def compute_vehicle_fields(df: pl.DataFrame) -> pl.DataFrame:
 
 
 def compute_period_fields(df: pl.DataFrame) -> pl.DataFrame:
-    """Days from 00:00 of the first to 23:59:59 of the last, Paris time, unless
-    `jours_horaires` gives the clock the first opens at and the last closes at; daily slots
-    from `jours_horaires`.
-
-    A permanent order starts on its own date; an unreadable one is left null, dated when
-    first written.
-    """
+    """Days from 00:00 of the first to 23:59:59 of the last, Paris time, or at the clocks
+    `jours_horaires` gives for the first and last days; daily slots from `jours_horaires`.
+    An unreadable start is left null, dated when first written."""
     days = df.with_columns(
         _start=pl.col("date_debut").str.strip_suffix("Z").str.to_date("%Y-%m-%d", strict=False),
         _end=pl.col("date_fin").str.strip_suffix("Z").str.to_date("%Y-%m-%d", strict=False),
@@ -443,7 +424,6 @@ def compute_period_fields(df: pl.DataFrame) -> pl.DataFrame:
 
 
 def _at_clock(day: str, clock: pl.Expr) -> pl.Expr:
-    """`2026-12-07` at `09:00`, Paris time: `2026-12-07T09:00:00+01:00`."""
     return (
         pl.col(day)
         .cast(pl.Datetime("us"))
@@ -458,7 +438,7 @@ def _time_slots(row: dict) -> list[dict[str, str]] | None:
     slots = (row["_hours"] or {}).get("slots")
     if not slots or row["_start"] is None:
         return None
-    return to_iso_slots(row["_start"], [(start, end) for start, end in slots])
+    return to_iso_slots(row["_start"], slots)
 
 
 def compute_location_fields(df: pl.DataFrame) -> pl.DataFrame:
@@ -482,13 +462,9 @@ SAME_WAY = 0.7
 
 
 def compute_direction(df: pl.DataFrame, headings: list[tuple[float, float] | None]) -> pl.Series:
-    """`BOTH`, or the way a restriction holds along the drawing; null when a way is written
-    but cannot be read against the drawing.
-
-    A "sens interdit" or "sens unique" holds the way it is drawn (`ONE_WAY_TYPES`); a ban or
-    a speed limit, the way its location, vehicles or hours write (`dans le sens sud-nord`).
-    A way written on a "sens interdit" or "sens unique" must agree with the drawing.
-    """
+    """`BOTH`, or the way a restriction holds along the drawing: a "sens interdit" or "sens
+    unique" the way it is drawn, a ban or speed limit the way its texts write it. Null when
+    a written way cannot be read against the drawing or disagrees with a one-way row."""
     directions = []
     for row, heading in zip(
         df.select(

@@ -1,9 +1,5 @@
-"""Reading the layer's free-text columns `limite_vitesse`, `vehicule_concerne` and
-`jours_horaires` (added 2026-12-03).
-
-Narrow on purpose: a text is read in full or not at all. Whatever is left once the known
-wordings are taken out means the text says more than DiaLog would publish, and the row is
-left out by the source's rules.
+"""Readers of the layer's free text, narrow on purpose: a text is read in full or not at all,
+since what is left once the known wordings are taken out says more than DiaLog would publish.
 """
 
 import re
@@ -12,8 +8,8 @@ import polars as pl
 
 from toolkit.transforms.time_slots import _CLOCK, _SLOT, _clock
 
-# A way of travel between two cardinal points, after `sens` or `autorisé en`: `sens sud-nord`,
-# `sens EST OUEST`, `dans le sens Ouest / Est`, `autorisé en ouest-est`.
+# The layer's wordings: `sens sud-nord`, `sens EST OUEST`, `dans le sens Ouest / Est`,
+# `autorisé en ouest-est`.
 _POINT = r"(nord|sud|est|ouest)"
 CARDINAL_WAY = re.compile(
     r"(?i)(?:(?:\b(?:donc|seulement|dans|le)\s+)*\bsens\s+|\bautorisé\s+en\s+)"
@@ -48,7 +44,7 @@ _SPEED = r"(?i)^\s*(\d{2,3})\s*km\s*/\s*h\s*$"
 
 
 def read_speed(text: pl.Expr) -> pl.Expr:
-    """`50 km/h` as 50; any other wording as null."""
+    """`50 km/h`, alone or in both ways, as 50; any other wording as null."""
     return text.str.replace_all(BOTH_WAYS, "").str.extract(_SPEED, 1).cast(pl.Int64)
 
 
@@ -86,7 +82,6 @@ def read_vehicles(text: str) -> dict:
     return {"read": True, "heavy_goods": True, "weight": next(iter(weights), None)}
 
 
-# `de 09h00 le premier jour à 17h00 le dernier jour`: when the period opens and closes.
 _BOUNDS = re.compile(rf"(?i)de\s+{_CLOCK}\s+le premier jour\s+à\s+{_CLOCK}\s+le dernier jour")
 _SLOT_PHRASE = re.compile(r"(?i)(?:de|entre)?\s*" + _SLOT.pattern)
 _JOINERS = re.compile(r"(?i)^(?:[\s,;.]|\bet\b)*$")

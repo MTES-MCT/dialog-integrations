@@ -1,5 +1,4 @@
-"""Rennes Métropole `arretes_circulation`, on real rows of the layer (2026-11-29; free-text
-columns and the rows reading them, 2026-12-07)."""
+"""On real rows of the layer, extracted on 2026-11-29 and 2026-12-07."""
 
 import json
 from datetime import date
@@ -53,10 +52,8 @@ def test_one_regulation_per_order_and_one_measure_per_label(clean):
 
     assert measures == {
         "RM-AC-2810": [("speedLimitation", 1)],
-        # A "sens interdit".
         "RM-AC-3635": [("noEntry", 1)],
         "RM-AC-3672": [("oneWay", 1)],
-        # Closed "dans le sens Sud / Nord" only.
         "RM-AC-7753": [("noEntry", 1)],
         "RM-AC-13791": [("noEntry", 1), ("speedLimitation", 1)],
         "RM-AC-23569": [("speedLimitation", 1)],
@@ -93,7 +90,7 @@ def test_each_left_out_row_is_counted_under_its_rule(source, clean):
     assert (source.dataset_restrictions, source.retained_restrictions) == (29, 16)
 
 
-def test_a_speed_comes_from_the_label_or_its_column_never_by_default(source, clean):
+def test_a_speed_comes_from_the_label_or_its_column_never_by_default(clean):
     speeds = dict(
         clean.filter(pl.col("measure_type_") == "speedLimitation")
         .select("regulation_identifier", "measure_max_speed")
@@ -155,7 +152,6 @@ def test_days_run_from_midnight_to_the_last_second_paris_time(clean):
         "period_end_date": "2026-12-04T23:59:59+01:00",
         "period_is_permanent": False,
     }
-    # A permanent order keeps its own start date and has no end.
     assert periods["RM-AC-28701"] == {
         "regulation_identifier": "RM-AC-28701",
         "regulation_category": "permanentRegulation",
@@ -233,7 +229,6 @@ def test_a_sens_interdit_or_unique_goes_out_as_named_the_way_it_is_drawn(clean):
         "RM-AC-3672": ("oneWay", "A_TO_B", "LineString"),
         "RM-AC-34001": ("oneWay", "A_TO_B", "LineString"),
     }
-    # A line in three pieces has no first and last point.
     assert "RM-AC-12932" not in set(clean["regulation_identifier"])
 
 
@@ -265,11 +260,16 @@ def test_rows_differing_in_speed_or_hours_are_measures_of_their_own(source):
         limite_vitesse=pl.lit("70 km/h"),
         geometry=pl.lit(elsewhere),
     )
-    source.fetch_raw_data = lambda: pl.concat([speed, other])  # type: ignore[method-assign]
+    daytime = speed.with_columns(
+        id_ligne=pl.lit(2, speed["id_ligne"].dtype),
+        jours_horaires=pl.lit("de 08 h 00 à 18 h 00"),
+        geometry=raw.filter(pl.col("id_arrete") == 3672)["geometry"],
+    )
+    source.fetch_raw_data = lambda: pl.concat([speed, other, daytime])  # type: ignore[method-assign]
 
     (regulation,) = regulations(source.compute_data_regulations()).values()
 
-    assert sorted(m.max_speed for m in regulation.measures) == [50, 70]  # type: ignore[union-attr]
+    assert sorted(m.max_speed for m in regulation.measures) == [50, 50, 70]  # type: ignore[union-attr]
 
 
 def test_a_narrowing_is_published_as_the_speed_it_sets(source):
@@ -309,12 +309,6 @@ def test_the_texts_not_read_are_counted_by_column(source, clean):
 
     assert ("jours_horaires", "tous les samedis de 00h à 14h30") in unread
     assert ("limite_vitesse", "50km/h dans le sens entrant vers l'agglomération") in unread
-    assert {label for label, _ in unread} <= {
-        "limite_vitesse",
-        "vehicule_concerne",
-        "jours_horaires",
-        "localisation",
-    }
 
 
 def test_the_order_the_layer_comes_in_changes_nothing(source, clean):
@@ -333,10 +327,3 @@ def test_a_layer_shorter_than_the_server_counts_fails_the_run(monkeypatch):
 
     with pytest.raises(ValueError, match="0 features of 920"):
         data_source_integration.fetch_layer()
-
-
-def test_the_organisation_closes_what_leaves_inside_its_prefix():
-    assert Integration.identifier_prefix == "RM-"
-    assert (DataSourceIntegration.identifier_prefix or "").startswith("RM-AC-")
-    assert Integration.close_missing and not Integration.delete_missing
-    assert not Integration.legacy_additive

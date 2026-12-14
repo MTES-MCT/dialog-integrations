@@ -1,5 +1,3 @@
-"""The readers of Rennes' free-text columns, on wordings of the layer (2026-12-07)."""
-
 import polars as pl
 import pytest
 
@@ -85,7 +83,6 @@ def test_the_first_and_last_days_clocks_are_read():
         "tous les samedis de 00h à 14h30",
         "de 9h00 à 11h30 et de 14h30 à 19h00 tous les jours sauf dimanche et jours fériés",
         "la journée",
-        # Overlapping: a typing slip.
         "de 09 h 00 à 16 h 30 et de 14 h 30 à 19 h",
     ],
 )
@@ -116,7 +113,6 @@ def test_a_way_written_alone_is_read_apart_from_the_hours():
         ("dans le sens Ouest / Est", (1.0, 0.0)),
         ("un sens unique est instauré dans le sens Ouest> Est", (1.0, 0.0)),
         ("autorisé en ouest-est", (1.0, 0.0)),
-        # Not opposite, not introduced, or written twice.
         ("dans le sens nord-est", None),
         ("Avenue Nord Sud", None),
         ("dans le sens nord-sud puis dans le sens sud-nord", None),

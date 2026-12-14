@@ -1,5 +1,3 @@
-"""Schema of the Rennes Métropole WFS layer `trp_rout:arretes_circulation`."""
-
 import pandera.polars as pa
 
 
@@ -17,7 +15,6 @@ class RennesArretesCirculationRawDataSchema(pa.DataFrameModel):
     date_fin: str | None = pa.Field(nullable=True)
     mesure: str | None = pa.Field(nullable=True)
     direction: str | None = pa.Field(nullable=True)
-    # Free text, published from 2026-12-07.
     jours_horaires: str | None = pa.Field(nullable=True)
     limite_vitesse: str | None = pa.Field(nullable=True)
     vehicule_concerne: str | None = pa.Field(nullable=True)
