@@ -697,6 +697,40 @@ def test_a_refused_content_is_not_an_error_and_an_outage_is(monkeypatch, tmp_pat
     ]
 
 
+class _PartialApi(_RefusingApi):
+    """Accepts every regulation, leaving out the locations listed per identifier."""
+
+    def __init__(self, partial: dict[str, int]):
+        super().__init__(refused=set(), broken=set())
+        self.partial = partial
+        self.rejected_locations: dict[str, list[dict]] = {}
+
+    def add(self, regulation) -> bool:
+        identifier = str(regulation.identifier)
+        if n := self.partial.get(identifier):
+            self.rejected_locations[identifier] = [{"locationIndex": i} for i in range(n)]
+        return super().add(regulation)
+
+
+def test_locations_left_out_of_an_accepted_regulation_are_counted(monkeypatch, tmp_path):
+    api = _PartialApi(partial={f"{PREFIX}a": 2, f"{PREFIX}b": 1})
+    integration = _build_integration(
+        monkeypatch,
+        tmp_path,
+        measure_rows([f"{PREFIX}a", f"{PREFIX}b", f"{PREFIX}c"]),
+        [],
+        api=api,
+        identifier_prefix=PREFIX,
+    )
+
+    outcome = integration.integrate_regulations()
+
+    assert (outcome.created, outcome.rejections) == (3, 0)
+    assert Notifier.format_alerts(outcome.to_result()) == [
+        "3 emprises refusées par DiaLog dans 2 arrêtés intégrés"
+    ]
+
+
 def test_the_total_in_dialog_is_compared_with_the_previous_run(monkeypatch, tmp_path):
     store = TotalsStore("co_test", base_dir=tmp_path)
     store.save(Totals(dialog_in_prefix=4, produced=4))

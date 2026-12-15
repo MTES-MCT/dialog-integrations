@@ -37,6 +37,9 @@ class IntegrationOutcome:
     error_causes: dict[str, int] = field(default_factory=dict)
     rejections: int = 0
     rejection_alert_floor: int = REJECTION_ALERT_FLOOR
+    # Locations DiaLog left out of the regulations it accepted, and in how many regulations.
+    rejected_locations: int = 0
+    regulations_with_rejected_locations: int = 0
     # Regulations the pipeline itself left out (a zone over parallel roads, a measure it
     # cannot build): not an API failure, retried every day.
     refused: int = 0
@@ -95,6 +98,11 @@ class IntegrationOutcome:
             result["rejected"] = self.rejections
         if self.rejections_alarming:
             result["rejected_alert"] = True
+        if self.rejected_locations:
+            result["rejected_locations"] = {
+                "locations": self.rejected_locations,
+                "regulations": self.regulations_with_rejected_locations,
+            }
         if self.total_shift:
             result["total_shift"] = self.total_shift
         if self.frozen_sources:

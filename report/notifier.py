@@ -194,6 +194,14 @@ class Notifier:
                 left_out[-1] = f"⚠️ {left_out[-1]} (au-delà du seuil habituel)"
         if refused := cls._count(result.get("refused")):
             left_out.append(f"{refused} écarté{'s' if refused > 1 else ''} par la pipeline")
+        partial = result.get("rejected_locations")
+        if isinstance(partial, dict) and (locations := cls._count(partial.get("locations"))):
+            regulations = cls._count(partial.get("regulations"))
+            left_out.append(
+                f"{locations} emprise{'s' if locations > 1 else ''} refusée"
+                f"{'s' if locations > 1 else ''} par DiaLog dans {regulations} arrêté"
+                f"{'s' if regulations > 1 else ''} intégré{'s' if regulations > 1 else ''}"
+            )
         if left_out:
             lines.append(", ".join(left_out))
 

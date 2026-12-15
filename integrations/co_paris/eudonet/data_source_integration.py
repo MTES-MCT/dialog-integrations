@@ -18,7 +18,6 @@ from .location_filters import (
     judge_bound_qualifiers,
     judge_copied_locations,
     judge_points_beyond_parking,
-    judge_refused_locations,
 )
 from .locations import ONE_DIRECTION, judge_location_fields, judge_one_way_orientation
 from .measures import (
@@ -144,7 +143,6 @@ class DataSourceIntegration(BaseDataSourceIntegration):
             .pipe(judge_location_fields)
             .pipe(judge_one_way_orientation)
             .pipe(judge_points_beyond_parking)
-            .pipe(judge_refused_locations)
         )
         return judge_copied_locations(rows, alive_now(rows))
 

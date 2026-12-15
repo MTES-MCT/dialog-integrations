@@ -367,15 +367,6 @@ POINT_BEYOND_PARKING = Check(
     LOCATION,
     "single-point locations of measures other than a parking ban",
 )
-REFUSED_LOCATION = Check(
-    "REFUSED_LOCATION",
-    "Adresse que DiaLog refuse de géocoder (liste)",
-    LIMIT,
-    Stage.LOCATIONS,
-    LOCATION,
-    LOCATION,
-    "locations DiaLog refuses to geocode (blacklist)",
-)
 COPIED_LOCATION = Check(
     "COPIED_LOCATION",
     "Tronçon recopié d'un ancien arrêté, rue absente du titre",
@@ -418,7 +409,6 @@ CHECKS: tuple[Check, ...] = (
     LOCATION_REJECTED,
     ONE_WAY_UNREADABLE,
     POINT_BEYOND_PARKING,
-    REFUSED_LOCATION,
     COPIED_LOCATION,
 )
 REGISTRY: dict[str, Check] = {check.column: check for check in CHECKS}

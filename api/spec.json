@@ -495,6 +495,83 @@
                 }
             }
         },
+        "/api/regulations/{identifier}/rejected-locations": {
+            "get": {
+                "tags": [
+                    "Private"
+                ],
+                "summary": "Lister les localisations rejet\u00e9es d'un arr\u00eat\u00e9",
+                "description": "Localisations rejet\u00e9es lors du dernier envoi de l'arr\u00eat\u00e9 via `POST` ou `PUT /api/regulations`.",
+                "operationId": "get_api_regulations_rejected_locations",
+                "parameters": [
+                    {
+                        "name": "identifier",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": ".+"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Localisations rejet\u00e9es",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "rejectedLocations": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/RejectedLocation"
+                                            }
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Non authentifi\u00e9 / identifiants client invalides",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "example": "Unauthorized"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Arr\u00eat\u00e9 introuvable",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "example": 404
+                                        },
+                                        "detail": {
+                                            "type": "string",
+                                            "example": "Not Found"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/locations/check": {
             "post": {
                 "tags": [
@@ -632,6 +709,26 @@
                                 }
                             }
                         }
+                    },
+                    "503": {
+                        "description": "Service de g\u00e9ocodage momentan\u00e9ment indisponible (panne, et non donn\u00e9e introuvable) : r\u00e9essayer plus tard (voir l'en-t\u00eate `Retry-After`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "example": 503
+                                        },
+                                        "detail": {
+                                            "type": "string",
+                                            "example": "Le service de g\u00e9olocalisation est momentan\u00e9ment indisponible. Veuillez r\u00e9essayer dans quelques instants."
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -752,8 +849,20 @@
                     "Private"
                 ],
                 "summary": "Mettre \u00e0 jour un arr\u00eat\u00e9 de circulation par son identifiant",
-                "description": "Remplace int\u00e9gralement un arr\u00eat\u00e9 de circulation \u00ab regulation order \u00bb appartenant \u00e0\nl'organisation du client API authentifi\u00e9.\n\n### \u00c0 quoi sert ce point d'acc\u00e8s ?\nCette ressource permet \u00e0 un syst\u00e8me tiers de mettre \u00e0 jour un arr\u00eat\u00e9 existant : ses\ninformations g\u00e9n\u00e9rales (identifiant, titre, cat\u00e9gorie, motif) ainsi que ses **mesures**.\n\n### S\u00e9mantique PUT (remplacement complet)\nLe payload attendu est identique \u00e0 celui de la cr\u00e9ation (`POST /api/regulations`).\nLes **mesures existantes de l'arr\u00eat\u00e9 sont supprim\u00e9es puis recr\u00e9\u00e9es** \u00e0 partir du tableau\n`measures` fourni. Un tableau `measures` vide ou absent supprime donc toutes les mesures.\n\n### Statut\n- Si l'arr\u00eat\u00e9 est en brouillon (`draft`) et que le payload indique `published`, l'arr\u00eat\u00e9 est publi\u00e9.\n- Un arr\u00eat\u00e9 publi\u00e9 ne peut pas \u00eatre repass\u00e9 en brouillon : une requ\u00eate avec `status: draft`\n  sur un arr\u00eat\u00e9 publi\u00e9 renvoie une erreur `400`.\n\n### Authentification\nCette route est priv\u00e9e : elle n\u00e9cessite l'envoi des ent\u00eates `X-Client-Id` et `X-Client-Secret`\n(cl\u00e9s API rattach\u00e9es \u00e0 une organisation). Seuls les arr\u00eat\u00e9s appartenant \u00e0 cette organisation\npeuvent \u00eatre modifi\u00e9s.",
+                "description": "Remplace int\u00e9gralement un arr\u00eat\u00e9 de circulation \u00ab regulation order \u00bb appartenant \u00e0\nl'organisation du client API authentifi\u00e9.\n\n### \u00c0 quoi sert ce point d'acc\u00e8s ?\nCette ressource permet \u00e0 un syst\u00e8me tiers de mettre \u00e0 jour un arr\u00eat\u00e9 existant : ses\ninformations g\u00e9n\u00e9rales (identifiant, titre, cat\u00e9gorie, motif) ainsi que ses **mesures**.\n\n### S\u00e9mantique PUT (remplacement complet)\nLe payload attendu est identique \u00e0 celui de la cr\u00e9ation (`POST /api/regulations`).\nLes **mesures existantes de l'arr\u00eat\u00e9 sont supprim\u00e9es puis recr\u00e9\u00e9es** \u00e0 partir du tableau\n`measures` fourni. Un tableau `measures` vide ou absent supprime donc toutes les mesures.\n\n### Statut\n- Si l'arr\u00eat\u00e9 est en brouillon (`draft`) et que le payload indique `published`, l'arr\u00eat\u00e9 est publi\u00e9.\n- Un arr\u00eat\u00e9 publi\u00e9 ne peut pas \u00eatre repass\u00e9 en brouillon : une requ\u00eate avec `status: draft`\n  sur un arr\u00eat\u00e9 publi\u00e9 renvoie une erreur `400`.\n\n### Localisations rejet\u00e9es\nPar d\u00e9faut, toute erreur (validation `422`, g\u00e9ocodage ou comp\u00e9tence `400`) fait \u00e9chouer la modification.\nAvec `?acceptWithErrors=true`, une localisation invalide (valeur manquante, g\u00e9ocodage en \u00e9chec,\nhors comp\u00e9tence...) est rejet\u00e9e sans emp\u00eacher l'int\u00e9gration des autres ; une erreur portant sur\nune mesure (type, p\u00e9riodes, v\u00e9hicules...) rejette toutes ses localisations. Les rejets sont list\u00e9s\ndans `rejectedLocations` et consultables via `GET /api/regulations/{identifier}/rejected-locations`.\nSi aucune localisation ne peut \u00eatre int\u00e9gr\u00e9e, l'arr\u00eat\u00e9 n'est pas modifi\u00e9 (erreur `422`).\nUne panne du service de g\u00e9ocodage n'est jamais trait\u00e9e comme un rejet : la requ\u00eate \u00e9choue\n(erreur `503`) et l'arr\u00eat\u00e9 n'est pas modifi\u00e9, afin de pouvoir la renvoyer plus tard.\n\n### Authentification\nCette route est priv\u00e9e : elle n\u00e9cessite l'envoi des ent\u00eates `X-Client-Id` et `X-Client-Secret`\n(cl\u00e9s API rattach\u00e9es \u00e0 une organisation). Seuls les arr\u00eat\u00e9s appartenant \u00e0 cette organisation\npeuvent \u00eatre modifi\u00e9s.",
                 "operationId": "put_api_regulations_update",
+                "parameters": [
+                    {
+                        "name": "acceptWithErrors",
+                        "in": "query",
+                        "description": "Si `true`, une localisation rejet\u00e9e n'emp\u00eache pas l'int\u00e9gration des autres (voir \u00ab Localisations rejet\u00e9es \u00bb). Par d\u00e9faut, toute erreur fait \u00e9chouer la requ\u00eate.",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    }
+                ],
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -790,6 +899,8 @@
                                             "incident",
                                             "event",
                                             "winterMaintenance",
+                                            "zfe",
+                                            "permanentRegulation",
                                             "other"
                                         ]
                                     },
@@ -1310,6 +1421,13 @@
                                                 "draft",
                                                 "published"
                                             ]
+                                        },
+                                        "rejectedLocations": {
+                                            "description": "Uniquement avec `acceptWithErrors=true` : localisations rejet\u00e9es (les autres ont \u00e9t\u00e9 int\u00e9gr\u00e9es). Remplace les rejets de l'envoi pr\u00e9c\u00e9dent.",
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/RejectedLocation"
+                                            }
                                         }
                                     },
                                     "type": "object"
@@ -1318,7 +1436,7 @@
                         }
                     },
                     "400": {
-                        "description": "Erreur m\u00e9tier (g\u00e9ocodage / p\u00e9rim\u00e8tre g\u00e9ographique / changement de statut invalide)",
+                        "description": "Erreur m\u00e9tier (g\u00e9ocodage / p\u00e9rim\u00e8tre g\u00e9ographique, sans `acceptWithErrors`) ou changement de statut invalide",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1374,7 +1492,7 @@
                         }
                     },
                     "422": {
-                        "description": "Erreur de validation",
+                        "description": "Erreur de validation, ou, avec `acceptWithErrors=true`, aucune localisation n'a pu \u00eatre int\u00e9gr\u00e9e (`rejectedLocations` d\u00e9taille alors chaque rejet et l'arr\u00eat\u00e9 n'est pas modifi\u00e9)",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1386,6 +1504,13 @@
                                         "detail": {
                                             "type": "string",
                                             "example": "Validation failed"
+                                        },
+                                        "rejectedLocations": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/RejectedLocation"
+                                            },
+                                            "nullable": true
                                         },
                                         "violations": {
                                             "type": "array",
@@ -1411,6 +1536,26 @@
                                 }
                             }
                         }
+                    },
+                    "503": {
+                        "description": "Service de g\u00e9ocodage momentan\u00e9ment indisponible (panne, et non donn\u00e9e introuvable) : rien n'est enregistr\u00e9, r\u00e9essayer plus tard (voir l'en-t\u00eate `Retry-After`), y compris avec `acceptWithErrors=true`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "example": 503
+                                        },
+                                        "detail": {
+                                            "type": "string",
+                                            "example": "Le service de g\u00e9olocalisation est momentan\u00e9ment indisponible. Veuillez r\u00e9essayer dans quelques instants."
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
                     }
                 }
             },
@@ -1418,7 +1563,21 @@
                 "tags": [
                     "Private"
                 ],
+                "summary": "Cr\u00e9er un arr\u00eat\u00e9 de circulation",
+                "description": "### Localisations rejet\u00e9es\nPar d\u00e9faut, toute erreur (validation `422`, g\u00e9ocodage ou comp\u00e9tence `400`) fait \u00e9chouer la cr\u00e9ation.\nAvec `?acceptWithErrors=true`, une localisation invalide (valeur manquante, g\u00e9ocodage en \u00e9chec,\nhors comp\u00e9tence...) est rejet\u00e9e sans emp\u00eacher l'int\u00e9gration des autres ; une erreur portant sur\nune mesure (type, p\u00e9riodes, v\u00e9hicules...) rejette toutes ses localisations. Les rejets sont list\u00e9s\ndans `rejectedLocations` et consultables via `GET /api/regulations/{identifier}/rejected-locations`.\nSi aucune localisation ne peut \u00eatre int\u00e9gr\u00e9e, l'arr\u00eat\u00e9 n'est pas enregistr\u00e9 (erreur `422`).\nUne panne du service de g\u00e9ocodage n'est jamais trait\u00e9e comme un rejet : la requ\u00eate \u00e9choue\n(erreur `503`) et rien n'est enregistr\u00e9, afin de pouvoir la renvoyer plus tard.",
                 "operationId": "post_api_regulations_add",
+                "parameters": [
+                    {
+                        "name": "acceptWithErrors",
+                        "in": "query",
+                        "description": "Si `true`, une localisation rejet\u00e9e n'emp\u00eache pas l'int\u00e9gration des autres (voir \u00ab Localisations rejet\u00e9es \u00bb). Par d\u00e9faut, toute erreur fait \u00e9chouer la requ\u00eate.",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    }
+                ],
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -1455,6 +1614,8 @@
                                             "incident",
                                             "event",
                                             "winterMaintenance",
+                                            "zfe",
+                                            "permanentRegulation",
                                             "other"
                                         ]
                                     },
@@ -1973,6 +2134,13 @@
                                         "uuid": {
                                             "type": "string",
                                             "example": "123e4567-e89b-12d3-a456-426614174000"
+                                        },
+                                        "rejectedLocations": {
+                                            "description": "Uniquement avec `acceptWithErrors=true` : localisations rejet\u00e9es (les autres ont \u00e9t\u00e9 int\u00e9gr\u00e9es). \u00c9galement consultables via `GET /api/regulations/{identifier}/rejected-locations`.",
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/RejectedLocation"
+                                            }
                                         }
                                     },
                                     "type": "object"
@@ -1997,7 +2165,7 @@
                         }
                     },
                     "400": {
-                        "description": "Erreur m\u00e9tier (g\u00e9ocodage / p\u00e9rim\u00e8tre g\u00e9ographique)",
+                        "description": "Erreur m\u00e9tier (g\u00e9ocodage / p\u00e9rim\u00e8tre g\u00e9ographique), sans `acceptWithErrors`",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -2017,7 +2185,7 @@
                         }
                     },
                     "422": {
-                        "description": "Erreur de validation",
+                        "description": "Erreur de validation, ou, avec `acceptWithErrors=true`, aucune localisation n'a pu \u00eatre int\u00e9gr\u00e9e (`rejectedLocations` d\u00e9taille alors chaque rejet et rien n'est enregistr\u00e9)",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -2029,6 +2197,13 @@
                                         "detail": {
                                             "type": "string",
                                             "example": "Validation failed"
+                                        },
+                                        "rejectedLocations": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/RejectedLocation"
+                                            },
+                                            "nullable": true
                                         },
                                         "violations": {
                                             "type": "array",
@@ -2048,6 +2223,26 @@
                                                 },
                                                 "type": "object"
                                             }
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service de g\u00e9ocodage momentan\u00e9ment indisponible (panne, et non donn\u00e9e introuvable) : rien n'est enregistr\u00e9, r\u00e9essayer plus tard (voir l'en-t\u00eate `Retry-After`), y compris avec `acceptWithErrors=true`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "example": 503
+                                        },
+                                        "detail": {
+                                            "type": "string",
+                                            "example": "Le service de g\u00e9olocalisation est momentan\u00e9ment indisponible. Veuillez r\u00e9essayer dans quelques instants."
                                         }
                                     },
                                     "type": "object"
@@ -2320,7 +2515,7 @@
                                             ]
                                         },
                                         "subject": {
-                                            "description": "Motif de l'arr\u00eat\u00e9 lorsqu'il est temporaire. Valeurs possibles : `roadMaintenance` (travaux de voirie), `incident`, `event` (manifestation), `winterMaintenance` (viabilit\u00e9 hivernale), `other`. `null` pour un arr\u00eat\u00e9 permanent.",
+                                            "description": "Objet de l'arr\u00eat\u00e9. Valeurs possibles : `roadMaintenance` (travaux de voirie), `incident`, `event` (manifestation), `winterMaintenance` (viabilit\u00e9 hivernale), `zfe` (zone \u00e0 faibles \u00e9missions), `permanentRegulation` (r\u00e9glementation permanente), `other`. Peut valoir `null`, notamment pour les arr\u00eat\u00e9s permanents saisis avant l'ajout de `permanentRegulation`.",
                                             "type": "string",
                                             "example": "roadMaintenance",
                                             "nullable": true
@@ -2914,6 +3109,52 @@
                 }
             }
         },
+        "/api/rejected-locations": {
+            "get": {
+                "tags": [
+                    "Private"
+                ],
+                "summary": "Lister les localisations rejet\u00e9es de tous les arr\u00eat\u00e9s de l'organisation",
+                "description": "Localisations rejet\u00e9es lors du dernier envoi de chaque arr\u00eat\u00e9 via `POST` ou `PUT /api/regulations`, du rejet le plus r\u00e9cent au plus ancien. Le champ `identifier` indique l'arr\u00eat\u00e9 concern\u00e9.",
+                "operationId": "get_api_rejected_locations",
+                "responses": {
+                    "200": {
+                        "description": "Localisations rejet\u00e9es",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "rejectedLocations": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/RejectedLocation"
+                                            }
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Non authentifi\u00e9 / identifiants client invalides",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "example": "Unauthorized"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/regulations/publish/{identifier}": {
             "put": {
                 "tags": [
@@ -3084,6 +3325,56 @@
     },
     "components": {
         "schemas": {
+            "RejectedLocation": {
+                "description": "Localisation rejet\u00e9e lors de l'int\u00e9gration de l'arr\u00eat\u00e9 (valeur manquante, g\u00e9ocodage en \u00e9chec, hors comp\u00e9tence...). Les autres localisations de l'arr\u00eat\u00e9 ont \u00e9t\u00e9 int\u00e9gr\u00e9es. Une erreur portant sur la mesure elle-m\u00eame (type, p\u00e9riodes, v\u00e9hicules...) rejette toutes ses localisations.",
+                "properties": {
+                    "identifier": {
+                        "description": "Identifiant de l'arr\u00eat\u00e9 (uniquement sur `GET /api/rejected-locations`).",
+                        "type": "string",
+                        "example": "F2025/001"
+                    },
+                    "measureIndex": {
+                        "description": "Position (\u00e0 partir de 0) de la mesure dans le tableau `measures` envoy\u00e9.",
+                        "type": "integer",
+                        "example": 0
+                    },
+                    "locationIndex": {
+                        "description": "Position (\u00e0 partir de 0) de la localisation dans le tableau `locations` de la mesure.",
+                        "type": "integer",
+                        "example": 2
+                    },
+                    "errors": {
+                        "type": "array",
+                        "items": {
+                            "properties": {
+                                "propertyPath": {
+                                    "type": "string",
+                                    "example": "measures[0].locations[2].namedStreet.roadName"
+                                },
+                                "title": {
+                                    "type": "string",
+                                    "example": "Cette valeur ne doit pas \u00eatre vide."
+                                }
+                            },
+                            "type": "object"
+                        }
+                    },
+                    "location": {
+                        "description": "Localisation telle qu'envoy\u00e9e.",
+                        "type": "object"
+                    },
+                    "measure": {
+                        "description": "Mesure parente telle qu'envoy\u00e9e (sans ses localisations).",
+                        "type": "object"
+                    },
+                    "createdAt": {
+                        "description": "Date du rejet (uniquement sur les points d'acc\u00e8s de consultation).",
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "type": "object"
+            },
             "WholeCityException": {
                 "description": "Emprise exclue de la restriction (\u00ab Sauf... \u00bb). Renseigner `roadType` et le sous-objet du m\u00eame nom (`namedStreet` pour `lane`). Les exceptions imbriqu\u00e9es d'un sous-objet `zone` ou `rawGeoJSON` sont ignor\u00e9es.",
                 "properties": {

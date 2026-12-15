@@ -11,7 +11,6 @@ from api.dia_log_client.models import (
     PostApiRegulationsAddBodySubject,
 )
 from canonical.regulation_measure import RegulationMeasure
-from integrations.co_paris.eudonet import location_filters
 from integrations.co_paris.eudonet.data_source_integration import (
     DataSourceIntegration,
     add_split_order,
@@ -20,8 +19,6 @@ from integrations.co_paris.eudonet.location_filters import (
     judge_bound_qualifiers,
     judge_copied_locations,
     judge_points_beyond_parking,
-    judge_refused_locations,
-    load_refused_locations,
 )
 from integrations.co_paris.eudonet.measures import (
     PEDESTRIAN_OR_CYCLE_MEASURES,
@@ -47,7 +44,6 @@ from integrations.co_paris.eudonet.verdicts import (
     BOUND_QUALIFIER,
     COPIED_LOCATION,
     POINT_BEYOND_PARKING,
-    REFUSED_LOCATION,
 )
 from integrations.co_paris.eudonet.vocabulary import (
     MEASURE_TYPE_BY_LABEL,
@@ -671,27 +667,6 @@ def test_a_location_entered_for_the_act_or_named_by_its_title_is_kept(overrides)
     assert drop_refused(judged, COPIED_LOCATION).height == 1
 
 
-def test_a_refused_location_is_dropped_and_its_regulation_goes_with_the_others(monkeypatch):
-    df = make_frame(
-        make_row(l_file_id=10),
-        make_row(l_file_id=11),
-        make_row(a_identifier="2024P10002", l_file_id=20),
-    )
-    refused = {11: "Cette adresse n'est pas reconnue", 20: "Les deux rues ne se croisent pas"}
-    monkeypatch.setattr(location_filters, "load_refused_locations", lambda: refused)
-    judged = judge_refused_locations(df)
-    assert [v["detail"] for v in judged[REFUSED_LOCATION.column].to_list()] == [
-        None,
-        "Cette adresse n'est pas reconnue",
-        "Les deux rues ne se croisent pas",
-    ]
-    kept = drop_refused(judged, REFUSED_LOCATION)
-    assert kept["l_file_id"].to_list() == [10]
-    assert set(kept["a_identifier"]) == {"2024P10001"}
-    monkeypatch.setattr(location_filters, "load_refused_locations", lambda: {})
-    assert drop_refused(judge_refused_locations(df), REFUSED_LOCATION).height == df.height
-
-
 def section_row(**overrides: Any) -> dict[str, Any]:
     defaults = {
         "l_scope": "Une section",
@@ -773,10 +748,6 @@ def test_a_parking_ban_facing_the_number_is_dropped():
         discard_bound_qualifiers(pipeline(make_row(l_point_number_complement="au droit du"))).height
         == 1
     )
-
-
-def test_the_versioned_blacklist_is_readable():
-    assert isinstance(load_refused_locations(), dict)
 
 
 @pytest.mark.parametrize("weight_label, weight", [("3,5 T", 3.5), ("7,5 T", 7.5), ("19 T", 19.0)])

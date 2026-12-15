@@ -323,3 +323,16 @@ def test_a_frozen_source_is_named_with_its_reason():
         "⚠️ source gelée, rien n'y est clos ni supprimé : "
         "limitation_vitesse (volume 420 → 12), restrictions_gabarits (en échec)"
     ]
+
+
+def test_locations_left_out_of_accepted_regulations_are_a_count(notifier):
+    body, _ = notifier.format_message(
+        {
+            "result_co_paris": (
+                '{"success":true,"created":3,"rejected":1,'
+                '"rejected_locations":{"locations":1,"regulations":1}}'
+            )
+        }
+    )
+
+    assert "    1 refusé par DiaLog, 1 emprise refusée par DiaLog dans 1 arrêté intégré" in body

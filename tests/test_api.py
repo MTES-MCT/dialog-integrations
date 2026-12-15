@@ -28,15 +28,15 @@ def api():
 
 
 def test_add_is_true_only_on_201(api, monkeypatch):
-    monkeypatch.setattr(api_module, "add_regulation", lambda client, body: response(201))
+    monkeypatch.setattr(api_module, "add_regulation", lambda client, body, **_: response(201))
     assert api.add(regulation()) is True
 
-    monkeypatch.setattr(api_module, "add_regulation", lambda client, body: response(400))
+    monkeypatch.setattr(api_module, "add_regulation", lambda client, body, **_: response(400))
     assert api.add(regulation()) is False
 
 
 def test_a_raising_call_is_false_not_an_exception(api, monkeypatch):
-    def boom(client, body):
+    def boom(client, body, **_):
         raise RuntimeError("network")
 
     monkeypatch.setattr(api_module, "add_regulation", boom)
@@ -45,7 +45,7 @@ def test_a_raising_call_is_false_not_an_exception(api, monkeypatch):
 
 def test_a_5xx_answer_is_checked_with_a_get(api, monkeypatch):
     # The router answers 504 after 60 s while the back end commits.
-    monkeypatch.setattr(api_module, "add_regulation", lambda client, body: response(504))
+    monkeypatch.setattr(api_module, "add_regulation", lambda client, body, **_: response(504))
     monkeypatch.setattr(api, "get", lambda identifier: {"identifier": identifier})
     assert api.add(regulation()) is True
 
@@ -54,7 +54,7 @@ def test_a_5xx_answer_is_checked_with_a_get(api, monkeypatch):
 
 
 def test_a_4xx_answer_is_a_refusal_without_a_get(api, monkeypatch):
-    monkeypatch.setattr(api_module, "add_regulation", lambda client, body: response(400))
+    monkeypatch.setattr(api_module, "add_regulation", lambda client, body, **_: response(400))
 
     def forbidden(identifier):
         raise AssertionError("a refusal must not be second-guessed")
@@ -106,11 +106,11 @@ def test_every_failed_write_is_remembered_and_a_refusal_logs_the_api_answer(api,
     def bad_gateway(identifier, client):
         raise UnexpectedStatus(502, b"<html>Bad gateway</html>")
 
-    def timeout(client, body):
+    def timeout(client, body, **_):
         raise TimeoutError("read timeout")
 
     monkeypatch.setattr(
-        api_module, "add_regulation", lambda client, body: response(422, VIOLATIONS)
+        api_module, "add_regulation", lambda client, body, **_: response(422, VIOLATIONS)
     )
     monkeypatch.setattr(api_module, "delete_regulation", bad_gateway)
     monkeypatch.setattr(api_module, "update_regulation", timeout)
@@ -170,3 +170,62 @@ def test_public_identifiers_raise_on_an_unreadable_page(api, monkeypatch):
     monkeypatch.setattr(api_module, "get_public_regulations", lambda **kwargs: response(504))
     with pytest.raises(Exception, match="public export of 75104, page 1"):
         api.public_identifiers("75104")
+
+
+REJECTED = (
+    b'{"uuid": "u", "rejectedLocations": [{"measureIndex": 0, "locationIndex": 1, '
+    b'"errors": [{"propertyPath": "measures[0].locations[1]", '
+    b'"title": "Cette adresse n\xe2\x80\x99est pas reconnue"}]}]}'
+)
+
+
+def test_writes_ask_dialog_to_keep_what_it_can_take(api, monkeypatch):
+    sent = {}
+
+    def add(client, body, **kwargs):
+        sent["add"] = kwargs
+        return response(201)
+
+    def update(client, body, **kwargs):
+        sent["update"] = kwargs
+        return response(200)
+
+    monkeypatch.setattr(api_module, "add_regulation", add)
+    monkeypatch.setattr(api_module, "update_regulation", update)
+    api.add(regulation())
+    api.update(regulation())
+    assert sent == {"add": {"accept_with_errors": True}, "update": {"accept_with_errors": True}}
+
+
+def test_a_regulation_accepted_without_some_locations_keeps_them_aside(api, monkeypatch):
+    monkeypatch.setattr(
+        api_module, "add_regulation", lambda client, body, **_: response(201, REJECTED)
+    )
+    assert api.add(regulation("X-1")) is True
+    assert [r["locationIndex"] for r in api.rejected_locations["X-1"]] == [1]
+
+    # Sent again whole, the regulation has nothing left out any more.
+    monkeypatch.setattr(api_module, "update_regulation", lambda client, body, **_: response(200))
+    assert api.update(regulation("X-1")) is True
+    assert "X-1" not in api.rejected_locations
+
+
+def test_a_regulation_found_after_a_lost_answer_reads_its_rejections_back(api, monkeypatch):
+    monkeypatch.setattr(api_module, "add_regulation", lambda client, body, **_: response(504))
+    monkeypatch.setattr(api, "get", lambda identifier: {"identifier": identifier})
+    monkeypatch.setattr(
+        api_module,
+        "get_rejected_locations",
+        lambda identifier, client: response(200, b'{"rejectedLocations": [{"locationIndex": 0}]}'),
+    )
+    assert api.add(regulation("X-1")) is True
+    assert api.rejected_locations["X-1"] == [{"locationIndex": 0}]
+
+
+def test_a_regulation_whose_every_location_is_rejected_is_a_refusal(api, monkeypatch):
+    monkeypatch.setattr(
+        api_module, "add_regulation", lambda client, body, **_: response(422, REJECTED)
+    )
+    assert api.add(regulation("X-1")) is False
+    assert api.write_failures["X-1"].is_rejection
+    assert "X-1" not in api.rejected_locations

@@ -15,6 +15,9 @@ from api.dia_log_client.api.private.get_api_organization_identifiers import (
 from api.dia_log_client.api.private.get_api_regulations_get import (
     sync_detailed as get_regulation,
 )
+from api.dia_log_client.api.private.get_api_regulations_rejected_locations import (
+    sync_detailed as get_rejected_locations,
+)
 from api.dia_log_client.api.private.post_api_regulations_add import (
     sync_detailed as add_regulation,
 )
@@ -51,6 +54,27 @@ class DialogApi:
     def __init__(self, client: Client):
         self.client = client
         self.write_failures: dict[str, WriteFailure] = {}
+        # Identifier → the locations DiaLog left out of a regulation it accepted, as it
+        # answered them (`measureIndex`, `locationIndex`, `errors`).
+        self.rejected_locations: dict[str, list[dict]] = {}
+
+    def _record_rejected_locations(self, identifier: str, content: bytes) -> None:
+        try:
+            rejected = json.loads(content).get("rejectedLocations") or []
+        except (ValueError, AttributeError):
+            rejected = []
+        if not rejected:
+            self.rejected_locations.pop(identifier, None)
+            return
+        self.rejected_locations[identifier] = rejected
+        motives = sorted(
+            {
+                error.get("title", "")
+                for location in rejected
+                for error in location.get("errors", [])
+            }
+        )
+        logger.warning(f"{identifier} accepted without {len(rejected)} of its locations: {motives}")
 
     def _record_error_answer(self, verb: str, identifier: str, status: int, content: bytes) -> None:
         failure = WriteFailure(status)
@@ -127,25 +151,35 @@ class DialogApi:
     def add(self, regulation: PostApiRegulationsAddBody) -> bool:
         """POST a regulation; True when the API answered 201, or when it exists anyway.
 
-        The router can answer 504 while the back end commits, so a 5xx or a lost answer is
-        followed by a GET.
+        A location DiaLog cannot take is left out, the others kept (`acceptWithErrors`); the
+        regulation is refused (422) only when none is left. The router can answer 504 while
+        the back end commits, so a 5xx or a lost answer is followed by a GET.
         """
         identifier = str(regulation.identifier)
         try:
-            resp = add_regulation(client=self.client, body=regulation)
+            resp = add_regulation(client=self.client, body=regulation, accept_with_errors=True)
         except Exception as e:
             self._record_no_answer("create", identifier, e)
             return self._created_anyway(identifier)
         if resp.status_code != 201:
             self._record_error_answer("create", identifier, resp.status_code, resp.content)
             return resp.status_code >= 500 and self._created_anyway(identifier)
+        self._record_rejected_locations(identifier, resp.content)
         return True
 
     def _created_anyway(self, identifier: str) -> bool:
-        """Whether a POST whose answer was lost went through."""
+        """Whether a POST whose answer was lost went through; its rejected locations are
+        then read back."""
         if self.get(identifier) is None:
             return False
         logger.warning(f"{identifier} exists despite the failed answer: counted as created")
+        try:
+            resp = get_rejected_locations(identifier=identifier, client=self.client)
+        except Exception as e:
+            logger.error(f"Failed to read the rejected locations of {identifier} - {e}")
+            return True
+        if resp.status_code == 200:
+            self._record_rejected_locations(identifier, resp.content)
         return True
 
     def update(self, regulation: PostApiRegulationsAddBody) -> bool:
@@ -156,13 +190,14 @@ class DialogApi:
         identifier = str(regulation.identifier)
         body = PutApiRegulationsUpdateBody.from_dict(regulation.to_dict())
         try:
-            resp = update_regulation(client=self.client, body=body)
+            resp = update_regulation(client=self.client, body=body, accept_with_errors=True)
         except Exception as e:
             self._record_no_answer("update", identifier, e)
             return False
         if resp.status_code not in (200, 201, 204):
             self._record_error_answer("update", identifier, resp.status_code, resp.content)
             return False
+        self._record_rejected_locations(identifier, resp.content)
         return True
 
     def delete(self, identifier: str, *, missing_is_gone: bool = False) -> bool:
