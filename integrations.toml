@@ -31,7 +31,7 @@ organization = "co_lyon"
 target = "staging"
 
 [[integration]]
-organization = "co_nantes"
+organization = "co_rennes"
 target = "staging"
 
 [[integration]]
