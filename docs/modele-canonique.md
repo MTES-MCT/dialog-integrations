@@ -14,8 +14,13 @@ Les colonnes se rangent en cinq familles, par leur préfixe :
 | `regulation_` | identifiant, catégorie, objet, titre de l'arrêté |
 | `measure_` | type de mesure, vitesse, clé de regroupement |
 | `period_` | dates, récurrence, créneaux horaires |
-| `location_` | type d'emprise, géométrie, voie, points de début et de fin |
+| `location_` | type d'emprise, géométrie, voie, points de début et de fin, sens |
 | `vehicle_` | véhicules concernés ou exemptés, gabarits |
+
+Le sens (`location_direction`) se lit par rapport à l'emprise : pour un tracé libre
+(`rawGeoJSON`), A est le premier point du tracé et B le dernier. Une mesure `oneWay` (sens
+unique) n'autorise la circulation que dans ce sens ; une source qui en publie désactive la
+règle commune « restriction d'un seul sens ».
 
 En fin de transformation, `canonical/source.py` ne garde que les colonnes du modèle. Une
 colonne nommée comme un champ du modèle (`location_…`, `vehicle_…`) sans y figurer est

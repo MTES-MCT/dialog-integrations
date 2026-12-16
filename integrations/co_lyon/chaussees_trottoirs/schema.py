@@ -34,6 +34,11 @@ class LyonChausseesTrottoirsRawDataSchema(pa.DataFrameModel):
     limitationlargeur: float | None = pa.Field(nullable=True)
     limitationlongueur: float | None = pa.Field(nullable=True)
 
+    # `Double`, or one way along the trace (`Conforme`) or against it (`Inverse`). Filled on
+    # 100 % of rows on 2026-11-29; the producer does not document Conforme/Inverse, but 86
+    # of the 89 "Rocade Est Sens Nord Sud / Sud Nord" segments run the way their name says.
+    senscirculation: str | None = pa.Field(nullable=True)
+
     # Hand-typed by 58 municipalities: the order number if any, "Proposition zone apaisable"
     # for a mere project. Null on 34 % of the rows.
     precisionreglementation: str | None = pa.Field(nullable=True)

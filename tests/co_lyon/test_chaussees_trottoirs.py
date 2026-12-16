@@ -11,6 +11,7 @@ from shapely.geometry import box
 
 from integrations.co_lyon.chaussees_trottoirs.data_source_integration import (
     DataSourceIntegration,
+    chain_one_way_segments,
     chain_segments,
     compute_measure_fields,
     discard_pedestrian_areas_off_the_road_network,
@@ -602,14 +603,27 @@ def _qualified_measures(df: pl.DataFrame) -> pl.DataFrame:
 
 def clean_with(**overrides) -> pl.DataFrame:
     """What the pipeline publishes on one extra segment like Rue Germain's, with these fields."""
+    return clean_with_segments(overrides)
+
+
+def clean_with_segments(*segments: dict) -> pl.DataFrame:
+    """`clean_with`, one extra segment per dict."""
     raw = pl.read_csv(FIXTURE)
-    fields = {"codetroncon": "X001", "nomvoie1": "Rue Témoin", "precisionreglementation": None}
-    fields.update(overrides)
-    extra = raw.filter(pl.col("codetroncon") == "T021").with_columns(
-        pl.lit(value, dtype=pl.String).alias(column) for column, value in fields.items()
-    )
+    extras = []
+    for index, overrides in enumerate(segments):
+        fields = {
+            "codetroncon": f"X{index:03d}",
+            "nomvoie1": "Rue Témoin",
+            "precisionreglementation": None,
+        }
+        fields.update(overrides)
+        extras.append(
+            raw.filter(pl.col("codetroncon") == "T021").with_columns(
+                pl.lit(value, dtype=pl.String).alias(column) for column, value in fields.items()
+            )
+        )
     source = offline_source()
-    validated = source.validate_raw_data(pl.concat([raw, extra], how="vertical_relaxed"))
+    validated = source.validate_raw_data(pl.concat([raw, *extras], how="vertical_relaxed"))
     clean = source.select_regulation_measure_fields(source.compute_clean_data(validated))
     return clean.filter(pl.col("location_label").str.contains("Rue Témoin"))
 
@@ -714,3 +728,154 @@ def test_compute_clean_data_uses_the_injected_perimeter(monkeypatch):
         }
     )
     assert source.discard_outside_perimeter(df).get_column("codetroncon").to_list() == ["in"]
+
+
+# --- One-way streets -----------------------------------------------------------------
+
+
+def line(*points) -> str:
+    return json.dumps({"type": "LineString", "coordinates": [list(p) for p in points]})
+
+
+def one_way_regulation(clean: pl.DataFrame):
+    integration = Integration.__new__(Integration)
+    return next(
+        r
+        for r in integration.create_regulations(clean, DataSourceIntegration)
+        if str(r.identifier).startswith("MGL-CT-SENS_UNIQUE")
+    )
+
+
+def test_a_two_way_street_publishes_no_one_way_measure(clean_data):
+    assert "oneWay" not in set(clean_data["measure_type_"])
+    assert clean_data["location_direction"].null_count() == clean_data.height
+
+
+@pytest.mark.parametrize("sens, direction", [("Conforme", "A_TO_B"), ("Inverse", "B_TO_A")])
+def test_a_one_way_street_is_a_one_way_measure_along_its_trace(sens, direction):
+    clean = clean_with(senscirculation=sens, reglementationzca=None)
+    one_way = clean.filter(pl.col("measure_type_") == "oneWay")
+
+    assert one_way["location_direction"].to_list() == [direction]
+    assert one_way["vehicle_all_vehicles"].to_list() == [True]
+    assert one_way["vehicle_exempted_types"].to_list() == [None]
+    assert one_way["period_is_permanent"].to_list() == [True]
+    assert one_way["regulation_title"].to_list() == ["Sens uniques – Métropole de Lyon"]
+
+
+@pytest.mark.parametrize("zone", ["Zone 30", "Zone de rencontre"])
+def test_a_one_way_street_of_a_traffic_calmed_zone_stays_open_to_cycles_both_ways(zone):
+    """Without the exemption, the measure would bar the contraflow cycling the law opens."""
+    clean = clean_with(senscirculation="Conforme", reglementationzca=zone)
+    one_way = clean.filter(pl.col("measure_type_") == "oneWay")
+
+    assert one_way["vehicle_all_vehicles"].to_list() == [True]
+    assert one_way["vehicle_exempted_types"].to_list() == [["bicycle"]]
+    assert one_way["regulation_identifier"].to_list() == ["MGL-CT-SENS_UNIQUE_SAUF_CYCLES"]
+    assert one_way["regulation_title"].to_list() == [
+        "Sens uniques, sauf cycles – Métropole de Lyon"
+    ]
+
+
+def test_the_other_measures_of_a_one_way_street_keep_no_direction():
+    clean = clean_with(senscirculation="Inverse")
+    others = clean.filter(pl.col("measure_type_") != "oneWay")
+
+    assert set(others["measure_group_key"]) == {"V20", "GABARIT_T3_5"}
+    assert others["location_direction"].null_count() == others.height
+
+
+def test_a_one_way_street_stays_out_of_the_order_its_text_cites():
+    """The order is the speed zone's: it would gain a measure it never decided."""
+    clean = clean_with(
+        senscirculation="Conforme",
+        precisionreglementation="Arrêté n°2025-999",
+        reglementationzca=None,
+    )
+
+    by_key = dict(clean.select("measure_group_key", "regulation_identifier").iter_rows())
+    assert by_key == {
+        "V20": "MGL-CT-2025999",
+        "GABARIT_T3_5": "MGL-CT-2025999",
+        "SENS_UNIQUE": "MGL-CT-SENS_UNIQUE",
+    }
+
+
+def test_an_unknown_direction_is_ignored_not_guessed():
+    clean = clean_with(senscirculation="Sens unique")
+
+    assert "oneWay" not in set(clean["measure_type_"])
+    assert set(clean["measure_group_key"]) == {"V20", "GABARIT_T3_5"}
+
+
+def test_one_way_chaining_keeps_the_first_point_where_traffic_enters():
+    """`chain_segments` would draw `BC` + `AB` as C→A; a one-way trace must run A→C."""
+    bc = [[1.0, 0.0], [2.0, 0.0]]
+    ab = [[0.0, 0.0], [1.0, 0.0]]
+
+    assert chain_segments([bc, ab]) == [[[2.0, 0.0], [1.0, 0.0], [0.0, 0.0]]]
+    assert chain_one_way_segments([(bc, "A_TO_B"), (ab, "A_TO_B")]) == [
+        ([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]], "A_TO_B")
+    ]
+
+
+def test_a_chain_of_reversed_segments_is_drawn_as_the_source_drew_it():
+    # Traffic goes C → B → A on two segments drawn A→B and B→C.
+    chained = chain_one_way_segments(
+        [([[0.0, 0.0], [1.0, 0.0]], "B_TO_A"), ([[1.0, 0.0], [2.0, 0.0]], "B_TO_A")]
+    )
+
+    assert chained == [([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]], "B_TO_A")]
+
+
+def test_segments_drawn_both_ways_chain_along_the_traffic():
+    # AB along its trace, then CB against it: traffic runs A → B → C.
+    chained = chain_one_way_segments(
+        [([[0.0, 0.0], [1.0, 0.0]], "A_TO_B"), ([[2.0, 0.0], [1.0, 0.0]], "B_TO_A")]
+    )
+
+    assert chained == [([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]], "A_TO_B")]
+
+
+def test_two_one_way_segments_meeting_head_on_stay_apart():
+    """Both arrive at B: one trace could not carry both directions."""
+    segments = [([[0.0, 0.0], [1.0, 0.0]], "A_TO_B"), ([[2.0, 0.0], [1.0, 0.0]], "A_TO_B")]
+
+    assert chain_one_way_segments(segments) == segments
+
+
+def test_the_one_way_trace_sent_runs_from_a_in_its_direction():
+    """End to end: two contiguous segments, drawn opposite ways, reach the API as one trace
+    whose first point is where traffic enters."""
+    clean = clean_with_segments(
+        {"senscirculation": "Conforme", "geometry": line((4.830, 45.860), (4.831, 45.861))},
+        {"senscirculation": "Inverse", "geometry": line((4.832, 45.862), (4.831, 45.861))},
+    )
+    measure = measures_of(one_way_regulation(clean))[0]
+    location = measure.locations[0].raw_geo_json
+
+    assert measure.type_ == "oneWay"
+    assert len(measure.locations) == 1
+    assert str(location.direction) == "A_TO_B"
+    assert json.loads(location.geometry)["coordinates"] == [
+        [4.830, 45.860],
+        [4.831, 45.861],
+        [4.832, 45.862],
+    ]
+
+
+def test_the_one_way_streets_do_not_move_the_other_regulations(clean_data):
+    """Same rows, same slicing order: the existing regulations do not change."""
+    raw = pl.read_csv(FIXTURE).with_columns(
+        pl.when(pl.col("codetroncon").is_in(["T001", "T006", "T021"]))
+        .then(pl.lit("Conforme"))
+        .otherwise(pl.col("senscirculation"))
+        .alias("senscirculation")
+    )
+    source = offline_source()
+    clean = source.select_regulation_measure_fields(
+        source.compute_clean_data(source.validate_raw_data(raw))
+    )
+
+    assert clean.filter(pl.col("measure_type_") == "oneWay").height == 3
+    assert clean.filter(pl.col("measure_type_") != "oneWay").equals(clean_data)
