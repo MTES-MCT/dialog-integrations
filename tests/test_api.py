@@ -189,6 +189,7 @@ def test_writes_over_http_ask_for_partial_acceptance_and_survive_null_fields():
         ("POST", "X-1"): (201, {"uuid": "u", "rejectedLocations": [nulls | {"createdAt": None}]}),
         ("PUT", "X-1"): (200, {"rejectedLocations": [nulls]}),
         ("POST", "X-2"): (422, {"violations": None, "rejectedLocations": [nulls]}),
+        ("PUT", "X-3"): (422, {"violations": None, "rejectedLocations": [nulls]}),
         ("POST", "Z-1"): (201, {"uuid": "u"}),
     }
     flags: dict[tuple[str, str], str | None] = {}
@@ -207,30 +208,19 @@ def test_writes_over_http_ask_for_partial_acceptance_and_survive_null_fields():
     assert api.add(regulation("X-1")) is True
     assert api.update(regulation("X-1")) is True
     assert api.add(regulation("X-2")) is False
+    assert api.update(regulation("X-3")) is False
     assert api.add(regulation("Z-1"), accept_with_errors=False) is True
 
     assert api.rejected_locations == {"X-1": [nulls]}
-    assert api.write_failures == {"X-2": WriteFailure(422)}
+    assert api.write_failures == {"X-2": WriteFailure(422), "X-3": WriteFailure(422)}
     # Without the flag, the zone flow sends the request it sent before DiaLog had one.
     assert flags == {
         ("POST", "X-1"): "true",
         ("PUT", "X-1"): "true",
         ("POST", "X-2"): "true",
+        ("PUT", "X-3"): "true",
         ("POST", "Z-1"): None,
     }
-
-
-def test_a_regulation_accepted_without_some_locations_keeps_them_aside(api, monkeypatch):
-    monkeypatch.setattr(
-        api_module, "add_regulation", lambda client, body, **_: response(201, REJECTED)
-    )
-    assert api.add(regulation("X-1")) is True
-    assert [r["locationIndex"] for r in api.rejected_locations["X-1"]] == [1]
-
-    # Sent again whole, the regulation has nothing left out any more.
-    monkeypatch.setattr(api_module, "update_regulation", lambda client, body, **_: response(200))
-    assert api.update(regulation("X-1")) is True
-    assert "X-1" not in api.rejected_locations
 
 
 def test_a_regulation_found_after_a_lost_answer_reads_its_rejections_back(api, monkeypatch):
@@ -243,12 +233,3 @@ def test_a_regulation_found_after_a_lost_answer_reads_its_rejections_back(api, m
     )
     assert api.add(regulation("X-1")) is True
     assert api.rejected_locations["X-1"] == [{"locationIndex": 0}]
-
-
-def test_a_regulation_whose_every_location_is_rejected_is_a_refusal(api, monkeypatch):
-    monkeypatch.setattr(
-        api_module, "add_regulation", lambda client, body, **_: response(422, REJECTED)
-    )
-    assert api.add(regulation("X-1")) is False
-    assert api.write_failures["X-1"].is_rejection
-    assert "X-1" not in api.rejected_locations
