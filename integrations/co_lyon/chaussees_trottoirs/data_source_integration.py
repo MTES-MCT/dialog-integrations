@@ -65,8 +65,9 @@ PEDESTRIAN_AREA_LABEL = "Aire Piétonne"
 # 2026-10-01 with the DiaLog team, 338 segments).
 ZTL_REPLACES_SPEED = False
 
-# DiaLog refuses an emprise outside the organisation's territory, and one refusal takes the
-# whole regulation down. Neither the road's name nor `domanialite` predicts it.
+# DiaLog refuses an emprise outside the organisation's territory, again every night; in a
+# regulation holding a zone, written whole, it takes the regulation down. Neither the
+# road's name nor `domanialite` predicts it.
 ORGANIZATION_PERIMETER = ("epci", "200046977")  # Métropole de Lyon, SIREN code of the EPCI
 
 # The source files towpaths, park promenades, private lanes and nameless segments as

@@ -86,8 +86,9 @@ class DataSourceIntegration(BaseDataSourceIntegration):
         )
 
 
-# Stretches the API refuses to geolocate, found by probing. One refused stretch sinks its
-# whole regulation. Keyed on milestones since the source has no line identifier.
+# Stretches the API refuses to geolocate, found by probing. One refused stretch sank its
+# whole regulation until DiaLog accepted partial writes (2026-12); it now leaves them out
+# itself. Keyed on milestones since the source has no line identifier.
 # Not a rule: PR 999 is accepted on 17 other stretches, and D888/D911 refuse 2 of 71 and 44.
 REFUSED_SEGMENTS: frozenset[str] = frozenset(
     {
