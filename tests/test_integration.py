@@ -46,18 +46,27 @@ PREFIX = "MGL-CHP-"
 class _RecordingApi:
     """Stands in for `DialogApi`: remembers every write, answers as configured."""
 
-    def __init__(self, add_ok=True, update_ok=True, delete_ok=True):
+    def __init__(self, add_ok=True, update_ok=True, delete_ok=True, partial=None):
         self.posted: list[str] = []
         self.put: list[str] = []
         self.deleted: list[str] = []
         self.add_ok, self.update_ok, self.delete_ok = add_ok, update_ok, delete_ok
+        # Identifier → how many of its locations DiaLog leaves out when it accepts it.
+        self.partial: dict[str, int] = partial or {}
+        self.rejected_locations: dict[str, list[dict]] = {}
+
+    def _leave_out(self, identifier: str) -> None:
+        if n := self.partial.get(identifier):
+            self.rejected_locations[identifier] = [{"locationIndex": i} for i in range(n)]
 
     def add(self, regulation):
         self.posted.append(str(regulation.identifier))
+        self._leave_out(str(regulation.identifier))
         return self.add_ok
 
     def update(self, regulation):
         self.put.append(str(regulation.identifier))
+        self._leave_out(str(regulation.identifier))
         return self.update_ok
 
     def delete(self, identifier, *, missing_is_gone=False):
@@ -697,37 +706,17 @@ def test_a_refused_content_is_not_an_error_and_an_outage_is(monkeypatch, tmp_pat
     ]
 
 
-class _PartialApi(_RefusingApi):
-    """Accepts every regulation, leaving out the locations listed per identifier."""
-
-    def __init__(self, partial: dict[str, int]):
-        super().__init__(refused=set(), broken=set())
-        self.partial = partial
-        self.rejected_locations: dict[str, list[dict]] = {}
-
-    def add(self, regulation) -> bool:
-        identifier = str(regulation.identifier)
-        if n := self.partial.get(identifier):
-            self.rejected_locations[identifier] = [{"locationIndex": i} for i in range(n)]
-        return super().add(regulation)
-
-
 def test_locations_left_out_of_an_accepted_regulation_are_counted(monkeypatch, tmp_path):
-    api = _PartialApi(partial={f"{PREFIX}a": 2, f"{PREFIX}b": 1})
-    integration = _build_integration(
-        monkeypatch,
-        tmp_path,
-        measure_rows([f"{PREFIX}a", f"{PREFIX}b", f"{PREFIX}c"]),
-        [],
-        api=api,
-        identifier_prefix=PREFIX,
-    )
+    a, b, gone = f"{PREFIX}a", f"{PREFIX}b", f"{PREFIX}gone"
+    # The closure is a PUT with acceptWithErrors too: what it leaves out is counted.
+    api = _ReadingApi({gone: _read_of(gone)}, partial={a: 2, b: 1, gone: 1})
+    integration = _closing_org(monkeypatch, tmp_path, [a, b, f"{PREFIX}c"], [gone], api)
 
     outcome = integration.integrate_regulations()
 
-    assert (outcome.created, outcome.rejections) == (3, 0)
+    assert (outcome.created, outcome.closed, outcome.rejections) == (3, 1, 0)
     assert Notifier.format_alerts(outcome.to_result()) == [
-        "3 emprises refusées par DiaLog dans 2 arrêtés intégrés"
+        "4 emprises refusées par DiaLog dans 3 arrêtés intégrés"
     ]
 
 

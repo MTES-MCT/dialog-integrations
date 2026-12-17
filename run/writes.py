@@ -82,8 +82,9 @@ def apply(
         | (set(closures) - set(closed_digests) - set(deleted))
     )
     outcome.rejections, causes = split_failures(sorted(failed), write_failures)
-    rejected_locations = getattr(integration.api, "rejected_locations", {})
-    partial = [rejected_locations[i] for i in {*created, *updated} if rejected_locations.get(i)]
+    rejected_locations = integration.api.rejected_locations
+    written = {*created, *updated, *closed_digests}
+    partial = [rejected_locations[i] for i in written if rejected_locations.get(i)]
     outcome.rejected_locations = sum(len(locations) for locations in partial)
     outcome.regulations_with_rejected_locations = len(partial)
     outcome.error_causes |= causes

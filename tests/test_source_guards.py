@@ -19,6 +19,7 @@ class _Api:
     def __init__(self):
         self.posted: list[str] = []
         self.deleted: list[str] = []
+        self.rejected_locations: dict[str, list[dict]] = {}
 
     def add(self, regulation):
         self.posted.append(str(regulation.identifier))
