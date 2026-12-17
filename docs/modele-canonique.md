@@ -112,5 +112,5 @@ pour disparu, donc clos ou supprimé.
 
 Un arrêté dont une mesure n'a pas pu être construite, lui, est laissé tel que DiaLog le
 détient, toutes ses tranches (`-01`, `-02`…) comprises : ni créé, ni mis à jour, ni clos.
-Il compte parmi les « écartés par la pipeline » de Tchap ; le motif est dans le journal
+Il compte parmi les « écartés par la pipeline » du résumé du run, et dans Tchap la nuit où il l'est pour la première fois ; le motif est dans le journal
 de l'exécution.

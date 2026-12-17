@@ -33,8 +33,6 @@ def run(
             "legacy_additive to say that what it creates is never updated nor removed."
         )
     outcome = IntegrationOutcome(organization=integration.organization, dry_run=dry_run)
-    if integration.rejection_alert_floor is not None:
-        outcome.rejection_alert_floor = integration.rejection_alert_floor
     # With `--identifiers`, the rest of the prefix is filtered out, not gone from the
     # source: nothing is deleted or closed, and the snapshot is left as it was.
     whole_organization = not limit_to
@@ -85,6 +83,9 @@ def run(
         )
     outcome.planned = plan.planned
     outcome.held = plan.held
+    outcome.held_caps = {
+        b.operation: b.limit for b in plan.batches if b.held and b.over_cap and b.limit is not None
+    }
     if not_built := production.unbuilt:
         logger.warning(
             f"{len(not_built)} regulations could not be built, left as DiaLog has them: "
@@ -137,7 +138,7 @@ def run(
     elif whole_organization:
         if integration.update_changed or integration.close_missing:
             state.save_snapshots(production, plan, snapshot, snapshot_by_source, written)
-        state.save_totals(totals, previous_totals, production, plan, outcome)
+        state.save_totals(totals, previous_totals, production, plan, outcome, written)
         outcome.state_saved = True
 
     return outcome

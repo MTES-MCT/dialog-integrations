@@ -105,6 +105,7 @@ sync/               décider quoi écrire, se souvenir de ce qui a été envoyé
   digest.py         l'empreinte d'un arrêté envoyé
   snapshot.py       l'instantané : les empreintes de la nuit précédente
   totals.py         les volumes d'une nuit à l'autre, et la garde de volume
+  left_out.py       les arrêtés pas entièrement dans DiaLog, d'une nuit à l'autre
   closure.py        clore un arrêté sorti de la source
   dating.py         dater un arrêté que la source ne date pas
 run/                l'exécution d'une organisation, une étape par fichier
@@ -113,8 +114,8 @@ run/                l'exécution d'une organisation, une étape par fichier
   sources.py        exécuter chaque source, geler celle qui plante ou est en pause
   freeze.py         geler une source dont le volume s'effondre
   writes.py         créer, mettre à jour, clore, supprimer, et compter les échecs
-  state.py          ce que la nuit laisse à la suivante : instantané et volumes
-  datasets.py       les lignes par jeu de données du message Tchap
+  state.py          ce que la nuit laisse à la suivante : instantané, volumes, écartés
+  datasets.py       les lignes par jeu de données du résumé GitHub
 report/             ce que lisent les humains
   sync_report.py    le rapport de synchronisation
   notifier.py  summary.py  tchap_bot.py   message Tchap, résumé GitHub

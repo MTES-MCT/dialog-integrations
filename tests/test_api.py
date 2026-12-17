@@ -131,7 +131,7 @@ def test_every_failed_write_is_remembered_and_a_refusal_logs_the_api_answer(api,
         "X-2": WriteFailure(502),
         "X-3": WriteFailure(None),
     }
-    assert ("WARNING", f"Failed to create: X-1 - got status 422 - {VIOLATIONS.decode()}") in logged
+    assert ("INFO", f"Failed to create: X-1 - got status 422 - {VIOLATIONS.decode()}") in logged
 
 
 def test_failures_split_into_refusals_and_outages_by_cause():
@@ -142,9 +142,9 @@ def test_failures_split_into_refusals_and_outages_by_cause():
         "d": WriteFailure(None),
     }
 
-    rejections, outages = split_failures(["a", "b", "c", "d", "unrecorded"], failures)
+    rejected, outages = split_failures(["a", "b", "c", "d", "unrecorded"], failures)
 
-    assert rejections == 2
+    assert rejected == ["a", "b"]
     assert outages == {"HTTP 500": 1, "sans réponse": 1, "autre": 1}
 
 

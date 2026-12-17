@@ -696,25 +696,35 @@ def test_a_refused_content_is_not_an_error_and_an_outage_is(monkeypatch, tmp_pat
         identifier_prefix=PREFIX,
     )
 
+    TotalsStore("co_test", base_dir=tmp_path).save(Totals(1, 4, left_out={}))
+
     outcome = integration.integrate_regulations()
 
     assert outcome.created == 1
-    assert Notifier.format_alerts(outcome.to_result()) == [
-        "⚠️ Attention : 1 erreur lors des écritures (HTTP 502 : 1)",
-        "2 refusés par DiaLog",
+    assert Notifier.review_lines(outcome.to_result()) == [
+        "1 écriture en panne (HTTP 502 : 1), à nouveau tenté demain",
+        "2 arrêtés refusés par DiaLog pour la première fois",
     ]
+    # Refused again the next night, they are known: only the outage is news.
+    tomorrow = integration.integrate_regulations()
+    assert Notifier.review_lines(tomorrow.to_result()) == [
+        "1 écriture en panne (HTTP 502 : 1), à nouveau tenté demain"
+    ]
+    assert (tomorrow.rejections, tomorrow.left_out_known) == (2, 2)
 
 
 def test_locations_left_out_of_written_and_closed_regulations_are_counted(monkeypatch, tmp_path):
     a, b, gone = f"{PREFIX}a", f"{PREFIX}b", f"{PREFIX}gone"
     api = _ReadingApi({gone: _read_of(gone)}, locations_left_out={a: 2, b: 1, gone: 1})
     integration = _closing_org(monkeypatch, tmp_path, [a, b, f"{PREFIX}c"], [gone], api)
+    TotalsStore("co_test", base_dir=tmp_path).save(Totals(4, 3, left_out={}))
 
     outcome = integration.integrate_regulations()
 
     assert (outcome.created, outcome.closed, outcome.rejections) == (3, 1, 0)
-    assert Notifier.format_alerts(outcome.to_result()) == [
-        "4 emprises refusées par DiaLog dans 3 arrêtés intégrés"
+    assert outcome.rejected_locations == 4
+    assert Notifier.review_lines(outcome.to_result()) == [
+        "3 arrêtés intégrés sans certaines de leurs emprises pour la première fois"
     ]
 
 
@@ -731,16 +741,16 @@ def test_the_total_in_dialog_is_compared_with_the_previous_run(monkeypatch, tmp_
 
     outcome = integration.integrate_regulations()
 
-    assert Notifier.format_alerts(outcome.to_result()) == [
-        "⚠️ changement important du nombre total d'arrêtés de l'organisation dans DiaLog : "
+    assert Notifier.review_lines(outcome.to_result()) == [
+        "changement important du nombre total d'arrêtés de l'organisation dans DiaLog : "
         "4 → 8 (produits par la pipeline : 4 → 4)"
     ]
-    assert store.load() == Totals(dialog_in_prefix=8, produced=4, sources={"fake": 4})
+    assert store.load() == Totals(dialog_in_prefix=8, produced=4, sources={"fake": 4}, left_out={})
 
     limited = integration.integrate_regulations(limit_to=[f"{PREFIX}new0"])
 
     assert limited.total_shift is None
-    assert store.load() == Totals(dialog_in_prefix=8, produced=4, sources={"fake": 4})
+    assert store.load() == Totals(dialog_in_prefix=8, produced=4, sources={"fake": 4}, left_out={})
 
 
 @pytest.mark.parametrize(

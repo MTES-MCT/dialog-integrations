@@ -19,10 +19,6 @@ class Integration(BaseIntegration):
     delete_missing = True
     max_updates_per_run = 25
     max_deletions_per_run = 5
-    # Since the API refuses unknown PR (2026-12-04), 64 regulations are refused every night,
-    # 23 % of the 280 produced: alerting on them every night would hide a new failure.
-    rejection_alert_floor = 80
-
     data_sources = [
         RestrictionGabarits,
         LimitationsVitesse,

@@ -11,7 +11,9 @@ def _record(level: str, name: str, message: str) -> dict:
 
 
 def _outcome(**changes) -> IntegrationOutcome:
-    outcome = IntegrationOutcome(organization="co_test", report="Entonnoir\n  fake : 3 → 2")
+    outcome = IntegrationOutcome(
+        organization="co_test", report="Entonnoir\n  fake : 3 → 2", regulations=2
+    )
     outcome.datasets = [
         {
             "label": "temporaire",
@@ -39,7 +41,7 @@ def test_a_run_shows_its_counts_datasets_report_and_alerts():
     )
 
     assert markdown.startswith("## co_test — dialog.beta.gouv.fr\n")
-    assert "✅ 2 créés, 0 mis à jour, 0 supprimé" in markdown
+    assert "✅ 2 arrêtés intégrés (2 créés)" in markdown
     assert "| temporaire | 2 | 2 | 3 | 2 | 66,7 % |" in markdown
     assert "```text\nEntonnoir\n  fake : 3 → 2\n```" in markdown
     assert (
@@ -81,16 +83,17 @@ def test_long_alert_lists_are_cut():
     assert "- … et 5 autres" in markdown
 
 
-def test_the_alerts_of_the_tchap_report_are_repeated_on_the_run_page():
+def test_the_tchap_lines_are_repeated_on_the_run_page_with_what_is_expected():
     markdown = render_summary(
         "co_test",
         "h",
-        _outcome(error_causes={"HTTP 500": 1}, rejections=2),
+        _outcome(error_causes={"HTTP 500": 1}, rejections=2, left_out_known=2),
         [],
     )
 
     assert (
-        "✅ aucun changement\n\n- ⚠️ Attention : 1 erreur lors des écritures (HTTP 500 : 1)"
-        in markdown
-    )
-    assert "- 2 refusés par DiaLog\n" in markdown
+        "✅🟡 2 arrêtés intégrés (aucun changement)\n\n"
+        "- 1 écriture en panne (HTTP 500 : 1), à nouveau tenté demain\n\n"
+        "Cette nuit : 2 refusés par DiaLog\n\n"
+        "Pas entièrement dans DiaLog : 2 connus, 0 levés cette nuit\n"
+    ) in markdown

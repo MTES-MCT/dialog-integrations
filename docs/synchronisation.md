@@ -66,7 +66,7 @@ Ce qui a disparu de la source attend aussi, sans plafond atteint, dans deux cas 
 
 * `DIALOG_STATE_DIR` déplace le dossier (en CI il vit dans le cache GitHub Actions).
 * L'état (instantanés et volumes) n'est écrit que par une exécution sur toute l'organisation, hors `--dry-run`, dont au moins une source a été lue sans être gelée. Si toutes ont planté, sont en pause ou ont vu leur volume s'effondrer, l'état de la veille reste tel quel.
-* En CI, l'état est sauvé dans le cache dès que la commande l'a écrit (`"state_saved": true` dans son JSON), **même si le job finit en erreur** (source en échec, refus au-delà du seuil) : ce qui a été écrit dans DiaLog est consigné, et n'est pas renvoyé le lendemain. Un plantage, un dépassement de délai ou une annulation gardent l'état précédent.
+* En CI, l'état est sauvé dans le cache dès que la commande l'a écrit (`"state_saved": true` dans son JSON), **même si le job finit en erreur** (source en échec) : ce qui a été écrit dans DiaLog est consigné, et n'est pas renvoyé le lendemain. Un plantage, un dépassement de délai ou une annulation gardent l'état précédent.
 * **Instantané absent = aucune mise à jour**, et il est reconstruit à la fin de l'exécution. Un cache perdu coûte une journée de mises à jour, jamais une réécriture de masse.
 * Seuls les arrêtés effectivement écrits y entrent ; les supprimés en sortent. Les arrêtés **clos** y restent, avec leur nouvelle date de fin : c'est ainsi que le lendemain les sait terminés sans les relire. Un arrêté disparu de la source et inconnu de l'instantané est relu dans DiaLog, et n'est réécrit que s'il court encore.
 
@@ -78,15 +78,27 @@ uv run dialog integrate co_lyon --env=dev --dry-run
 
 Calcule tout — extraction, transformation, lots — et **n'écrit rien**, ni dans DiaLog ni dans l'instantané. Seule requête réseau vers DiaLog : le `GET /api/organization/identifiers`, en lecture. Le rapport donne l'entonnoir (lignes brutes, lignes nettoyées, arrêtés, mesures), les lots avec leurs plafonds, les identifiants concernés, un diff champ par champ pour chaque mise à jour, et les lots retenus. Le même rapport est journalisé avant écriture en exécution réelle.
 
-`--json` imprime le résultat de l'exécution sur la sortie standard (`{"success": true, "created": n, "updated": n, "deleted": n, "closed": n, "refused": n, "held": {…}, "source": {…}, "state_saved": true}` — `state_saved` dit que l'exécution a écrit son état ; `refused` compte les arrêtés que la pipeline elle-même a écartés : zone couvrant plusieurs routes parallèles, mesure impossible à construire ; `rejected_locations`, les emprises que DiaLog a laissées de côté dans les arrêtés qu'il a acceptés) ; les journaux restent sur la sortie d'erreur, donc `uv run dialog integrate co_lyon --json > result.json` produit un fichier propre. C'est ce que consomme la CI.
+`--json` imprime le résultat de l'exécution sur la sortie standard (`{"success": true, "created": n, "updated": n, "deleted": n, "closed": n, "refused": n, "held": {…}, "source": {…}, "state_saved": true}` — `state_saved` dit que l'exécution a écrit son état ; `refused` compte les arrêtés que la pipeline elle-même a écartés : zone couvrant plusieurs routes parallèles, mesure impossible à construire ; `rejected_locations`, les emprises que DiaLog a laissées de côté dans les arrêtés qu'il a acceptés ; `left_out`, les arrêtés pas entièrement dans DiaLog, nouveaux par motif, connus et levés ; `held_caps`, le plafond de chaque lot retenu pour l'avoir dépassé) ; les journaux restent sur la sortie d'erreur, donc `uv run dialog integrate co_lyon --json > result.json` produit un fichier propre. C'est ce que consomme la CI.
+
+## Le message de la nuit
+
+Une ligne par organisation, avec le nombre d'arrêtés intégrés et les écritures de la nuit (`report/notifier.py`) :
+
+* ✅ : rien à regarder ;
+* ✅🟡 « revue manuelle mineure nécessaire » : la source fonctionne, mais un lot est retenu, une écriture est en panne, une alerte de source est levée, le total de DiaLog bouge sans explication, ou un arrêté n'est pas entièrement dans DiaLog **pour la première fois** ;
+* ❌ : une source est tombée (en échec, ou volume effondré), ou l'organisation n'a pas rendu de résultat.
+
+Un refus est stable : les mêmes arrêtés sont refusés chaque nuit pour la même raison. On ne compte donc pas les refus, on suit **l'ensemble des arrêtés pas entièrement dans DiaLog** — refusés par DiaLog, acceptés sans certaines de leurs emprises, écartés par la pipeline — d'une nuit à l'autre, par identifiant (`sync/left_out.py`, gardé dans `state/…/totals.json`). Seul ce qui y entre est une nouvelle ; ce qui y reste est connu et ne figure qu'au résumé du run GitHub, avec les comptes de la nuit. Un arrêté n'en sort que sur preuve : écrit en entier, ou disparu d'une source lue ; un arrêté non tenté (lot retenu, source gelée, déjà envoyé et inchangé) y reste. La première nuit, ou après la perte du cache, l'ensemble du soir sert de référence : rien n'est signalé comme nouveau, et la ligne le dit.
+
+La commande ne sort en erreur que sur une source en échec : un refus ou une panne n'est jamais un job rouge.
 
 ## Volumétries source
 
-Une source de données peut publier ses propres volumétries en renseignant `self.metrics: dict[str, int]` pendant `fetch_raw_data` (par exemple `{"arrêtés du périmètre": 5297, "mesures": 11230}`). `BaseIntegration` les lit si elles existent, les affiche dans le rapport et les fait remonter dans le message Tchap. Aucune source ne s'en sert aujourd'hui.
+Une source de données peut publier ses propres volumétries en renseignant `self.metrics: dict[str, int]` pendant `fetch_raw_data` (par exemple `{"arrêtés du périmètre": 5297, "mesures": 11230}`). `BaseIntegration` les lit si elles existent et les affiche dans le rapport de synchronisation. Aucune source ne s'en sert aujourd'hui.
 
 ## Alertes d'une source
 
-Une source peut ajouter à `self.alerts: list[str]` une phrase en français, destinée à l'équipe. Chaque alerte part dans le résultat (`"source_alerts"`) et s'affiche dans le message Tchap, précédée de ⚠️. À réserver à ce qui demande une action : le message doit rester court.
+Une source peut ajouter à `self.alerts: list[str]` une phrase en français, destinée à l'équipe. Chaque alerte part dans le résultat (`"source_alerts"`) et passe la ligne de l'organisation en ✅🟡 dans le message Tchap. À réserver à ce qui demande une action : le message doit rester court.
 
 ## Textes non lus
 

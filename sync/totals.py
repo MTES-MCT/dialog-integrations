@@ -31,6 +31,8 @@ class Totals:
     dialog_in_prefix: int
     produced: int
     sources: dict[str, int] = field(default_factory=dict)
+    # Identifier → the day it entered; None when never recorded (first night).
+    left_out: dict[str, str] | None = None
 
 
 class TotalsStore:
@@ -44,10 +46,16 @@ class TotalsStore:
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
             sources = payload.get("sources") or {}
+            left_out = payload.get("left_out")
             return Totals(
                 dialog_in_prefix=int(payload["dialog_in_prefix"]),
                 produced=int(payload["produced"]),
                 sources={str(name): int(count) for name, count in sources.items()},
+                left_out=(
+                    {str(i): str(day) for i, day in left_out.items()}
+                    if isinstance(left_out, dict)
+                    else None
+                ),
             )
         except FileNotFoundError:
             return None

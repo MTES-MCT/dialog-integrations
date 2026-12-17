@@ -114,7 +114,8 @@ class DialogApi:
     def _record_error_answer(self, verb: str, identifier: str, status: int, content: bytes) -> None:
         failure = WriteFailure(status)
         self.write_failures[identifier] = failure
-        log = logger.warning if failure.is_rejection else logger.error
+        # Info for a refusal: refused again every night, it is reported once, when new.
+        log = logger.info if failure.is_rejection else logger.error
         log(
             f"Failed to {verb}: {identifier} - got status {status} - "
             f"{content.decode('utf-8', errors='replace')}"

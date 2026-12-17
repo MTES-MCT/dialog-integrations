@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -12,6 +12,7 @@ from loguru import logger
 from api.dia_log_client.models import PostApiRegulationsAddBody
 from dialog.failures import split_failures
 from dialog.zone_flow import create_zone_regulation, has_zone
+from sync import left_out as left_out_kinds
 from sync.closure import ClosureNotRebuildable, close_payload, save_payload_from_read
 from sync.dating import date_creation, date_update, has_undated_period, run_day
 from sync.digest import Digest, compute_regulation_digest
@@ -31,6 +32,8 @@ class Written:
     updated: list[str]
     deleted: list[str]
     closed_digests: dict[str, Digest]
+    # Not wholly in DiaLog tonight: identifier → why.
+    left_out: dict[str, str] = field(default_factory=dict)
 
 
 def apply(
@@ -81,16 +84,22 @@ def apply(
         | (set(deletions) - set(deleted))
         | (set(closures) - set(closed_digests) - set(deleted))
     )
-    outcome.rejections, causes = split_failures(sorted(failed), write_failures)
+    rejected, causes = split_failures(sorted(failed), write_failures)
+    outcome.rejections = len(rejected)
     rejected_locations = integration.api.rejected_locations
     written = {*created, *updated, *closed_digests}
-    partial = [rejected_locations[i] for i in written if rejected_locations.get(i)]
-    outcome.rejected_locations = sum(len(locations) for locations in partial)
+    partial = {i: len(rejected_locations[i]) for i in written if rejected_locations.get(i)}
+    outcome.rejected_locations = sum(partial.values())
     outcome.regulations_with_rejected_locations = len(partial)
     outcome.error_causes |= causes
     if lost:
         outcome.error_causes[LOST_ON_UPDATE] = len(lost)
-    return Written(created, updated, deleted, closed_digests)
+    left_out = (
+        dict.fromkeys(refused, left_out_kinds.REFUSED)
+        | dict.fromkeys(rejected, left_out_kinds.REJECTED)
+        | dict.fromkeys(partial, left_out_kinds.PARTIAL)
+    )
+    return Written(created, updated, deleted, closed_digests, left_out)
 
 
 def create_all(

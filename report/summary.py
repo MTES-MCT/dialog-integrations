@@ -25,7 +25,7 @@ def render_summary(
     if failure is not None:
         lines += [f"❌ **Échec de l'intégration** : `{failure}`", ""]
     if outcome is not None:
-        counts = Notifier._format_counts(outcome.to_result()) or "aucune écriture"
+        result = outcome.to_result()
         if outcome.dry_run:
             planned = ", ".join(
                 f"{n} {Notifier.HELD_LABELS.get(op, op)}"
@@ -33,10 +33,11 @@ def render_summary(
             )
             lines += [f"🧪 Simulation, rien n'a été écrit. Prévu : {planned or 'rien'}", ""]
         else:
-            lines += [f"✅ {counts}", ""]
-            alerts = Notifier.format_alerts(outcome.to_result())
-            if alerts:
-                lines += [f"- {alert}" for alert in alerts] + [""]
+            down, review = Notifier.down_lines(result), Notifier.review_lines(result)
+            icon = "❌" if down else "✅🟡" if review else "✅"
+            lines += [f"{icon} {Notifier.headline(result)}", ""]
+            lines += [f"- {line}" for line in down + review] + ([""] if down or review else [])
+            lines += _expected(outcome)
         lines += _datasets_table(outcome.datasets)
         lines += [
             "<details><summary>Rapport de synchronisation</summary>",
@@ -88,3 +89,23 @@ def _datasets_table(datasets: list[dict]) -> list[str]:
             f"| {retained if retained is not None else '—'} | {share} |"
         )
     return rows + [""]
+
+
+def _expected(outcome: IntegrationOutcome) -> list[str]:
+    """What happens every night and stays out of Tchap: tonight's counts, the known ones."""
+    parts = []
+    if outcome.rejections:
+        parts.append(f"{outcome.rejections} refusés par DiaLog")
+    if outcome.refused:
+        parts.append(f"{outcome.refused} écartés par la pipeline")
+    if outcome.rejected_locations:
+        parts.append(
+            f"{outcome.rejected_locations} emprises écartées par DiaLog dans "
+            f"{outcome.regulations_with_rejected_locations} arrêtés écrits"
+        )
+    known = (
+        f"Pas entièrement dans DiaLog : {outcome.left_out_known} connus, "
+        f"{outcome.left_out_resolved} levés cette nuit"
+    )
+    tonight = f"Cette nuit : {', '.join(parts)}" if parts else "Cette nuit : rien d'écarté"
+    return [tonight, "", known, ""]
