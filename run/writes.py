@@ -94,11 +94,18 @@ def apply(
     outcome.error_causes |= causes
     if lost:
         outcome.error_causes[LOST_ON_UPDATE] = len(lost)
-    left_out = (
-        dict.fromkeys(refused, left_out_kinds.REFUSED)
-        | dict.fromkeys(rejected, left_out_kinds.REJECTED)
-        | dict.fromkeys(partial, left_out_kinds.PARTIAL)
-    )
+    removals = {*deletions, *closures}
+    left_out = dict.fromkeys(refused, left_out_kinds.REFUSED)
+    for identifier in rejected:
+        if identifier in plan.updates.applicable:
+            left_out[identifier] = left_out_kinds.REJECTED_UPDATE
+        elif identifier in removals:
+            left_out[identifier] = left_out_kinds.REJECTED_REMOVAL
+        else:
+            left_out[identifier] = left_out_kinds.REJECTED
+    for identifier in partial:
+        new = identifier in created
+        left_out[identifier] = left_out_kinds.PARTIAL if new else left_out_kinds.PARTIAL_UPDATE
     return Written(created, updated, deleted, closed_digests, left_out)
 
 

@@ -55,3 +55,5 @@ def test_only_a_failed_source_fails_the_command(monkeypatch):
 
     assert refused.exit_code == 0
     assert failed.exit_code == 1 and '"success": false' in failed.stdout
+    refused_key = run(IntegrationOutcome("co_brest", error_causes={"HTTP 401": 2}))
+    assert refused_key.exit_code == 1

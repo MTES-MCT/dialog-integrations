@@ -2,14 +2,17 @@
 (keyed `result_{org}`); `report.tchap_bot` posts it.
 
 One line per organization, with its regulations, measures and share of the dataset retained
-(one line per dataset when it has several) and the night's writes: ✅ when nothing needs a
-look, ✅🟠 when the source works but something new or held needs a minor manual review, ❌
-with its reason when a source is down. The details are in the GitHub run summary.
+(one line per dataset when it has several) and the night's writes: ✅ when it ran as it
+should, ✅🟠 when the source works but something casts a doubt on it (minor manual review),
+❌ with its reason when a source is down. A regulation not wholly in DiaLog is expected: it
+is in the GitHub run summary only.
 """
 
 import html
 import json
 from datetime import datetime
+
+from dialog.failures import CREDENTIAL_CAUSES
 
 # Runs against any other host (a staging) are filed under their own section.
 PRODUCTION_HOST = "dialog.beta.gouv.fr"
@@ -186,6 +189,15 @@ class Notifier:
         drops = result.get("volume_drops")
         drops = drops if isinstance(drops, dict) else {}
         lines = []
+        causes = result.get("error_causes")
+        refused_key = {
+            cause: n
+            for cause, n in (causes.items() if isinstance(causes, dict) else ())
+            if cause in CREDENTIAL_CAUSES
+        }
+        if refused_key:
+            rendered = ", ".join(f"{cause} : {n}" for cause, n in refused_key.items())
+            lines.append(f"clé DiaLog refusée ({rendered}) : rien ne peut s'écrire")
         for name, why in sorted(frozen.items()):
             if why == "failed":
                 lines.append(f"source {name} en échec : rien n'y est touché")
@@ -205,9 +217,37 @@ class Notifier:
         return lines
 
     @classmethod
+    def news_lines(cls, result: dict) -> list[str]:
+        """Regulations not wholly in DiaLog for the first time: expected, so in the GitHub
+        summary only, never orange."""
+        lines = []
+        left_out = result.get("left_out")
+        new = left_out.get("new") if isinstance(left_out, dict) else None
+        if isinstance(new, dict):
+            for kind, phrase in (
+                ("rejected", "refusé{s} par DiaLog"),
+                ("partial", "intégré{s} sans certaines de {their} emprises"),
+                ("refused", "écarté{s} par la pipeline"),
+            ):
+                if n := cls._count(new.get(kind)):
+                    agreed = phrase.format(
+                        s="s" if n > 1 else "", their="leurs" if n > 1 else "ses"
+                    )
+                    lines.append(f"{_plural(n, 'arrêté')} {agreed} pour la première fois")
+        known = cls._count(left_out.get("known")) if isinstance(left_out, dict) else 0
+        # Only when it absorbed something: tonight's refusals then went unreported.
+        if result.get("left_out_reference") and known:
+            lines.append(
+                f"première comparaison : {_plural(known, 'arrêté')} pas entièrement dans "
+                "DiaLog pris comme référence"
+            )
+        return lines
+
+    @classmethod
     def review_lines(cls, result: dict) -> list[str]:
-        """What turns the line orange: new tonight, or held for a decision. Detailed in the
-        GitHub summary only; Tchap shows the icon."""
+        """What turns the line orange: a doubt on whether the integration runs as it should
+        (a held batch, an outage, DiaLog going back on what it had taken, a source alert, an
+        unexplained total). Detailed in the GitHub summary; Tchap shows the icon only."""
         lines = []
 
         held = result.get("held")
@@ -247,22 +287,30 @@ class Notifier:
         new = left_out.get("new") if isinstance(left_out, dict) else None
         if isinstance(new, dict):
             for kind, phrase in (
-                ("rejected", "refusé{s} par DiaLog"),
-                ("partial", "intégré{s} sans certaines de {their} emprises"),
-                ("refused", "écarté{s} par la pipeline"),
+                (
+                    "rejected_update",
+                    "{n} mise{s} à jour refusée{s} par DiaLog : l'ancienne version reste",
+                ),
+                (
+                    "rejected_removal",
+                    "{n} clôture{s} ou suppression{s} refusée{s} par DiaLog : "
+                    "{these} arrêté{s} reste{nt} en vigueur",
+                ),
+                (
+                    "partial_update",
+                    "{n} arrêté{s} déjà dans DiaLog réécrit{s} sans certaines de {their} emprises",
+                ),
             ):
                 if n := cls._count(new.get(kind)):
-                    agreed = phrase.format(
-                        s="s" if n > 1 else "", their="leurs" if n > 1 else "ses"
+                    lines.append(
+                        phrase.format(
+                            n=n,
+                            s="s" if n > 1 else "",
+                            nt="nt" if n > 1 else "",
+                            these="ces" if n > 1 else "cet",
+                            their="leurs" if n > 1 else "ses",
+                        )
                     )
-                    lines.append(f"{_plural(n, 'arrêté')} {agreed} pour la première fois")
-        known = cls._count(left_out.get("known")) if isinstance(left_out, dict) else 0
-        # Only when it absorbed something: tonight's refusals then went unreported.
-        if result.get("left_out_reference") and known:
-            lines.append(
-                f"première comparaison : {_plural(known, 'arrêté')} pas entièrement dans "
-                "DiaLog pris comme référence"
-            )
 
         shift = result.get("total_shift")
         if isinstance(shift, dict) and shift:

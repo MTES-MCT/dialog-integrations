@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from dialog.failures import CREDENTIAL_CAUSES
+
 # Why a source is frozen for the run: nothing under its prefix is closed or deleted.
 FAILED = "failed"
 
@@ -70,11 +72,15 @@ class IntegrationOutcome:
     def failed_sources(self) -> list[str]:
         return [name for name, why in self.frozen_sources.items() if why == FAILED]
 
+    @property
+    def credentials_refused(self) -> bool:
+        return any(cause in CREDENTIAL_CAUSES for cause in self.error_causes)
+
     def to_result(self) -> dict:
         """The JSON payload handed to the CI step and to the Tchap notifier."""
         result: dict = {
-            # A failed source fails its organization in Tchap, whatever the others did.
-            "success": not self.failed_sources,
+            # A failed source, or a refused key, fails its organization in Tchap.
+            "success": not self.failed_sources and not self.credentials_refused,
             "created": self.created,
             "updated": self.updated,
             "deleted": self.deleted,

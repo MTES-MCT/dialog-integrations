@@ -702,14 +702,14 @@ def test_a_refused_content_is_not_an_error_and_an_outage_is(monkeypatch, tmp_pat
 
     assert outcome.created == 1
     assert Notifier.review_lines(outcome.to_result()) == [
-        "1 écriture en panne (HTTP 502 : 1), à nouveau tenté demain",
-        "2 arrêtés refusés par DiaLog pour la première fois",
-    ]
-    # Refused again the next night, they are known: only the outage is news.
-    tomorrow = integration.integrate_regulations()
-    assert Notifier.review_lines(tomorrow.to_result()) == [
         "1 écriture en panne (HTTP 502 : 1), à nouveau tenté demain"
     ]
+    assert Notifier.news_lines(outcome.to_result()) == [
+        "2 arrêtés refusés par DiaLog pour la première fois"
+    ]
+    # Refused again the next night, they are known.
+    tomorrow = integration.integrate_regulations()
+    assert Notifier.news_lines(tomorrow.to_result()) == []
     assert (tomorrow.rejections, tomorrow.left_out_known) == (2, 2)
 
 
@@ -723,9 +723,42 @@ def test_locations_left_out_of_written_and_closed_regulations_are_counted(monkey
 
     assert (outcome.created, outcome.closed, outcome.rejections) == (3, 1, 0)
     assert outcome.rejected_locations == 4
-    assert Notifier.review_lines(outcome.to_result()) == [
-        "3 arrêtés intégrés sans certaines de leurs emprises pour la première fois"
+    assert Notifier.news_lines(outcome.to_result()) == [
+        "2 arrêtés intégrés sans certaines de leurs emprises pour la première fois"
     ]
+    # The closed one was wholly in DiaLog: losing locations there is a doubt.
+    assert Notifier.review_lines(outcome.to_result()) == [
+        "1 arrêté déjà dans DiaLog réécrit sans certaines de ses emprises"
+    ]
+
+
+class _RefusingUpdatesApi(_ReadingApi):
+    """DiaLog refuses every PUT (422): a closure is one."""
+
+    def __init__(self, reads):
+        super().__init__(reads)
+        self.write_failures: dict[str, WriteFailure] = {}
+
+    def update(self, regulation):
+        super().update(regulation)
+        self.write_failures[str(regulation.identifier)] = WriteFailure(422)
+        return False
+
+
+def test_a_refused_closure_is_a_doubt_the_night_it_appears_only(monkeypatch, tmp_path):
+    a, gone = f"{PREFIX}a", f"{PREFIX}gone"
+    api = _RefusingUpdatesApi({gone: _read_of(gone)})
+    integration = _closing_org(monkeypatch, tmp_path, [a], [a, gone], api)
+    TotalsStore("co_test", base_dir=tmp_path).save(Totals(2, 1, left_out={}))
+
+    first = integration.integrate_regulations()
+    tomorrow = integration.integrate_regulations()
+
+    assert Notifier.review_lines(first.to_result()) == [
+        "1 clôture ou suppression refusée par DiaLog : cet arrêté reste en vigueur"
+    ]
+    assert api.put.count(gone) == 2
+    assert Notifier.review_lines(tomorrow.to_result()) == []
 
 
 def test_the_total_in_dialog_is_compared_with_the_previous_run(monkeypatch, tmp_path):

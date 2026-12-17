@@ -36,7 +36,9 @@ def render_summary(
             down, review = Notifier.down_lines(result), Notifier.review_lines(result)
             icon = DOWN if down else REVIEW if review else OK
             lines += [f"{icon} {Notifier.headline(result) or 'aucune écriture'}", ""]
-            lines += [f"- {line}" for line in down + review] + ([""] if down or review else [])
+            news = Notifier.news_lines(result)
+            details = down + review + news
+            lines += [f"- {line}" for line in details] + ([""] if details else [])
             lines += _expected(outcome)
         lines += _datasets_table(outcome.datasets)
         lines += [

@@ -72,38 +72,43 @@ def test_a_night_reads_one_line_per_organization_and_one_per_dataset_when_severa
     "fields",
     [
         {"held": {"delete": 3, "update": 885}, "held_caps": {"update": 20}},
-        {"left_out": {"new": {"rejected": 5}, "known": 3}},
-        {"left_out": {"new": {"partial": 1}}},
-        {"left_out": {"new": {"refused": 2}}},
-        {"left_out_reference": True, "left_out": {"new": {}, "known": 64}},
         {"errors": 3, "error_causes": {"HTTP 500": 3}},
         {"total_shift": {"dialog": [1534, 2342], "produced": [774, 808]}},
         {"source_alerts": ["texte libre non lu : 120 fois"]},
+        {"left_out": {"new": {"rejected_update": 1}}},
+        {"left_out": {"new": {"rejected_removal": 2}}},
+        {"left_out": {"new": {"partial_update": 1}}},
     ],
 )
-def test_what_needs_a_minor_review_turns_the_line_orange_without_detail(fields):
+def test_a_doubt_on_the_integration_turns_the_line_orange_without_detail(fields):
     volume = {"integrated": {"regulations": 9, "measures": 9}}
     assert lines({"result_co_paris": result(**volume, **fields)})[2:] == [
         "✅🟠 co_paris — 9 arrêtés, 9 mesures"
     ]
 
 
-def test_known_refusals_and_a_first_comparison_that_absorbed_nothing_stay_green():
-    assert Notifier.review_lines({"left_out": {"new": {}, "known": 64}}) == []
-    assert Notifier.review_lines({"left_out_reference": True}) == []
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"left_out": {"new": {"rejected": 5, "partial": 1, "refused": 2}, "known": 3}},
+        {"left_out_reference": True, "left_out": {"new": {}, "known": 64}},
+    ],
+)
+def test_a_regulation_not_wholly_in_dialog_is_expected_and_stays_green(fields):
+    volume = {"integrated": {"regulations": 9, "measures": 9}}
+    assert lines({"result_co_paris": result(**volume, **fields)})[2:] == [
+        "✅ co_paris — 9 arrêtés, 9 mesures"
+    ]
 
 
-def test_the_review_lines_say_what_is_new_for_the_run_summary():
-    assert Notifier.review_lines(
-        {
-            "held": {"delete": 3, "update": 885},
-            "held_caps": {"update": 20},
-            "integrated": {"regulations": 888},
-            "left_out": {"new": {"rejected": 5, "partial": 1, "refused": 2}},
-        }
+def test_the_run_summary_says_what_is_held_and_what_is_new():
+    held = {"held": {"delete": 3, "update": 885}, "held_caps": {"update": 20}}
+    assert Notifier.review_lines({**held, "integrated": {"regulations": 888}}) == [
+        "885 mises à jour sur 888 arrêtés retenues (plafond 20) ; 3 suppressions attendent derrière"
+    ]
+    assert Notifier.news_lines(
+        {"left_out": {"new": {"rejected": 5, "partial": 1, "refused": 2}}}
     ) == [
-        "885 mises à jour sur 888 arrêtés retenues (plafond 20) ;"
-        " 3 suppressions attendent derrière",
         "5 arrêtés refusés par DiaLog pour la première fois",
         "1 arrêté intégré sans certaines de ses emprises pour la première fois",
         "2 arrêtés écartés par la pipeline pour la première fois",
@@ -131,6 +136,32 @@ def test_a_source_down_turns_the_line_red_with_its_reason_and_a_paused_one_says_
         "    source limitation_vitesse effondrée (190 → 12 arrêtés) : rien n'y est clos ni"
         " supprimé (à relâcher avec force_deletions si c'est voulu)",
         "    source restrictions_gabarits en échec : rien n'y est touché",
+    ]
+
+
+def test_a_refused_key_turns_the_line_red():
+    assert lines(
+        {
+            "result_co_brest": result(
+                success=False,
+                integrated={"regulations": 9, "measures": 9},
+                errors=3,
+                error_causes={"HTTP 401": 3},
+            )
+        }
+    )[2:] == [
+        "❌ co_brest — 9 arrêtés, 9 mesures",
+        "    clé DiaLog refusée (HTTP 401 : 3) : rien ne peut s'écrire",
+    ]
+
+
+def test_the_doubts_on_what_dialog_had_taken_say_what_it_means():
+    assert Notifier.review_lines(
+        {"left_out": {"new": {"rejected_update": 2, "rejected_removal": 1, "partial_update": 1}}}
+    ) == [
+        "2 mises à jour refusées par DiaLog : l'ancienne version reste",
+        "1 clôture ou suppression refusée par DiaLog : cet arrêté reste en vigueur",
+        "1 arrêté déjà dans DiaLog réécrit sans certaines de ses emprises",
     ]
 
 

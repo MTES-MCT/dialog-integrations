@@ -19,6 +19,11 @@ OUTAGE_4XX = frozenset(
 UNRECORDED_CAUSE = "autre"
 
 
+# DiaLog refuses the organization's key: nothing can be written until it is replaced.
+CREDENTIALS = frozenset({HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN})
+CREDENTIAL_CAUSES = frozenset(f"HTTP {status.value}" for status in CREDENTIALS)
+
+
 @dataclass(frozen=True)
 class WriteFailure:
     """Why a write failed. `status` is None when the call got no answer."""

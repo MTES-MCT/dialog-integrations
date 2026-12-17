@@ -10,10 +10,16 @@ from collections import Counter
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
-# Why a regulation is not wholly in DiaLog tonight.
-REJECTED = "rejected"  # refused by DiaLog
-PARTIAL = "partial"  # accepted without some of its locations
-REFUSED = "refused"  # left out by the pipeline itself
+# Why a regulation is not wholly in DiaLog tonight. Expected: a creation refused by DiaLog,
+# created without some of its locations, or left out by the pipeline itself.
+REJECTED = "rejected"
+PARTIAL = "partial"
+REFUSED = "refused"
+# A doubt, the night they appear: DiaLog changed its mind on what it had taken.
+REJECTED_UPDATE = "rejected_update"  # its previous version stays
+REJECTED_REMOVAL = "rejected_removal"  # a closure or deletion: it stays in force
+PARTIAL_UPDATE = "partial_update"  # updated or closed without some of its locations
+DOUBTS = (REJECTED_UPDATE, REJECTED_REMOVAL, PARTIAL_UPDATE)
 
 
 @dataclass(frozen=True)

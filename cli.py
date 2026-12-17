@@ -122,10 +122,13 @@ def integrate(
     elif dry_run:
         typer.echo(outcome.report)
 
-    # Outages and refusals do not fail the run; a failed source turns this organization's
-    # job red, whatever the others did.
-    if outcome.failed_sources:
-        logger.error(f"{organization.name}: failed sources {outcome.failed_sources}")
+    # Outages and refusals do not fail the run; a failed source or a refused key turns this
+    # organization's job red, whatever the others did.
+    if outcome.failed_sources or outcome.credentials_refused:
+        logger.error(
+            f"{organization.name}: failed sources {outcome.failed_sources}, "
+            f"key refused {outcome.credentials_refused}"
+        )
         raise typer.Exit(code=1)
 
 

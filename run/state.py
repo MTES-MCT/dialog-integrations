@@ -157,10 +157,15 @@ def follow_left_out(
     tonight = dict.fromkeys(production.unbuilt, left_out.REFUSED) | written.left_out
     whole = {*written.created, *written.updated, *written.closed_digests} - set(tonight)
     previous = previous_totals.left_out if previous_totals else None
+    # Still to write: produced, frozen, unbuilt, or left the source but still in DiaLog.
+    removals = {*plan.deletions.identifiers, *(plan.closures.identifiers if plan.closures else ())}
     pending = {
         i
         for i in previous or ()
-        if i in production.digests or i in plan.frozen or is_part_of(i, production.unbuilt)
+        if i in production.digests
+        or i in plan.frozen
+        or i in removals
+        or is_part_of(i, production.unbuilt)
     }
     today = datetime.now(PARIS).date().isoformat()
     return left_out.follow(previous, tonight, whole, pending, today)
