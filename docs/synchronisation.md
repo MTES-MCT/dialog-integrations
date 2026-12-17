@@ -82,11 +82,11 @@ Calcule tout — extraction, transformation, lots — et **n'écrit rien**, ni d
 
 ## Le message de la nuit
 
-Une ligne par organisation, avec le nombre d'arrêtés intégrés et les écritures de la nuit (`report/notifier.py`) :
+Une ligne par organisation (`report/notifier.py`) : ses arrêtés, ses mesures et la part du jeu retenue, puis les écritures de la nuit en codes (`+` créés, `-` supprimés, `maj` mis à jour, `clos`), zéros omis. Une organisation à plusieurs jeux a une ligne par jeu sous la sienne.
 
 * ✅ : rien à regarder ;
-* ✅🟡 « revue manuelle mineure nécessaire » : la source fonctionne, mais un lot est retenu, une écriture est en panne, une alerte de source est levée, le total de DiaLog bouge sans explication, ou un arrêté n'est pas entièrement dans DiaLog **pour la première fois** ;
-* ❌ : une source est tombée (en échec, ou volume effondré), ou l'organisation n'a pas rendu de résultat.
+* ✅🟠 : la source fonctionne, mais un point demande une revue manuelle mineure, détaillé au résumé du run GitHub (lien en fin de message) : un arrêté pas entièrement dans DiaLog **pour la première fois**, un lot retenu, une écriture en panne, une alerte de source, le total de DiaLog qui bouge sans explication, ou la première comparaison ;
+* ❌ : une source est tombée (en échec, ou volume effondré), ou l'organisation n'a pas rendu de résultat ; le motif suit sur sa propre ligne.
 
 Un refus est stable : les mêmes arrêtés sont refusés chaque nuit pour la même raison. On ne compte donc pas les refus, on suit **l'ensemble des arrêtés pas entièrement dans DiaLog** — refusés par DiaLog, acceptés sans certaines de leurs emprises, écartés par la pipeline — d'une nuit à l'autre, par identifiant (`sync/left_out.py`, gardé dans `state/…/totals.json`). Seul ce qui y entre est une nouvelle ; ce qui y reste est connu et ne figure qu'au résumé du run GitHub, avec les comptes de la nuit. Un arrêté n'en sort que sur preuve : écrit en entier, ou disparu d'une source lue ; un arrêté non tenté (lot retenu, source gelée, déjà envoyé et inchangé) y reste. La première nuit, ou après la perte du cache, l'ensemble du soir sert de référence : rien n'est signalé comme nouveau, et la ligne le dit.
 
@@ -98,7 +98,7 @@ Une source de données peut publier ses propres volumétries en renseignant `sel
 
 ## Alertes d'une source
 
-Une source peut ajouter à `self.alerts: list[str]` une phrase en français, destinée à l'équipe. Chaque alerte part dans le résultat (`"source_alerts"`) et passe la ligne de l'organisation en ✅🟡 dans le message Tchap. À réserver à ce qui demande une action : le message doit rester court.
+Une source peut ajouter à `self.alerts: list[str]` une phrase en français, destinée à l'équipe. Chaque alerte part dans le résultat (`"source_alerts"`) et passe la ligne de l'organisation en ✅🟠 dans le message Tchap. À réserver à ce qui demande une action : le message doit rester court.
 
 ## Textes non lus
 

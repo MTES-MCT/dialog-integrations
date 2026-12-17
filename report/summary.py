@@ -5,7 +5,7 @@ Counters come from the run's outcome and alerts from a loguru sink, never from p
 
 from collections.abc import Iterable, Mapping
 
-from report.notifier import Notifier
+from report.notifier import DOWN, OK, REVIEW, Notifier
 from sync.outcome import IntegrationOutcome
 
 # Beyond this, a list of alerts says "something is very wrong" better than its content.
@@ -34,8 +34,8 @@ def render_summary(
             lines += [f"🧪 Simulation, rien n'a été écrit. Prévu : {planned or 'rien'}", ""]
         else:
             down, review = Notifier.down_lines(result), Notifier.review_lines(result)
-            icon = "❌" if down else "✅🟡" if review else "✅"
-            lines += [f"{icon} {Notifier.headline(result)}", ""]
+            icon = DOWN if down else REVIEW if review else OK
+            lines += [f"{icon} {Notifier.headline(result) or 'aucune écriture'}", ""]
             lines += [f"- {line}" for line in down + review] + ([""] if down or review else [])
             lines += _expected(outcome)
         lines += _datasets_table(outcome.datasets)

@@ -41,7 +41,7 @@ def test_a_run_shows_its_counts_datasets_report_and_alerts():
     )
 
     assert markdown.startswith("## co_test — dialog.beta.gouv.fr\n")
-    assert "✅ 2 arrêtés intégrés (2 créés)" in markdown
+    assert "✅ 2 arrêtés, 2 mesures, 66,7 % du jeu retenu (+2)" in markdown
     assert "| temporaire | 2 | 2 | 3 | 2 | 66,7 % |" in markdown
     assert "```text\nEntonnoir\n  fake : 3 → 2\n```" in markdown
     assert (
@@ -92,7 +92,7 @@ def test_the_tchap_lines_are_repeated_on_the_run_page_with_what_is_expected():
     )
 
     assert (
-        "✅🟡 2 arrêtés intégrés (aucun changement)\n\n"
+        "✅🟠 2 arrêtés, 2 mesures, 66,7 % du jeu retenu\n\n"
         "- 1 écriture en panne (HTTP 500 : 1), à nouveau tenté demain\n\n"
         "Cette nuit : 2 refusés par DiaLog\n\n"
         "Pas entièrement dans DiaLog : 2 connus, 0 levés cette nuit\n"

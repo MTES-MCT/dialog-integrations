@@ -1,9 +1,10 @@
 """The daily Tchap report, formatted from the `--json` result of every organization's run
 (keyed `result_{org}`); `report.tchap_bot` posts it.
 
-One line per organization: ✅ when nothing needs a look, ✅🟡 when the source works but
-something new or held needs a minor manual review, ❌ when a source is down. What is
-expected every night (a refusal already known) is in the GitHub run summary only.
+One line per organization, with its regulations, measures and share of the dataset retained
+(one line per dataset when it has several) and the night's writes: ✅ when nothing needs a
+look, ✅🟠 when the source works but something new or held needs a minor manual review, ❌
+with its reason when a source is down. The details are in the GitHub run summary.
 """
 
 import html
@@ -13,8 +14,7 @@ from datetime import datetime
 # Runs against any other host (a staging) are filed under their own section.
 PRODUCTION_HOST = "dialog.beta.gouv.fr"
 
-OK, REVIEW, DOWN = "✅", "✅🟡", "❌"
-REVIEW_LABEL = "revue manuelle mineure nécessaire"
+OK, REVIEW, DOWN = "✅", "✅🟠", "❌"
 
 
 class Notifier:
@@ -94,27 +94,29 @@ class Notifier:
         review = self.review_lines(result)
         icon = DOWN if down else REVIEW if review else OK
         headline = self.headline(result)
-        if review and not down:
-            headline += f" — {REVIEW_LABEL}"
-        details = down + review
+        datasets = self.datasets(result)
+        details = (datasets if len(datasets) > 1 else []) + down
 
-        text_lines = [f"{icon} {org} — {headline}"] + [f"    {d}" for d in details]
+        # Writes alone follow the name; a volume is set apart from it.
+        separator = " " if headline.startswith("(") else " — "
+        title = f"{org}{separator}{headline}" if headline else org
+        text_lines = [f"{icon} {title}"] + [f"    {d}" for d in details]
         html_details = "".join(f"<li>{html.escape(d, quote=False)}</li>" for d in details)
         item = (
-            f"<li>{icon} <strong>{html.escape(org, quote=False)}</strong> — "
-            f"{html.escape(headline, quote=False)}"
+            f"<li>{icon} <strong>{html.escape(org, quote=False)}</strong>"
+            + (f"{separator}{html.escape(headline, quote=False)}" if headline else "")
             + (f"<ul>{html_details}</ul>" if html_details else "")
             + "</li>"
         )
         return text_lines, item
 
-    COUNT_LABELS = (
-        ("created", "créé"),
-        ("updated", "mis à jour"),
-        ("deleted", "supprimé"),
-        ("closed", "clos"),
+    # `+` created, `-` deleted, `maj` updated, `clos` closed.
+    WRITE_CODES = (
+        ("created", "+{}"),
+        ("deleted", "-{}"),
+        ("updated", "maj {}"),
+        ("closed", "clos {}"),
     )
-    INVARIABLE_LABELS = ("mis à jour", "clos")
     HELD_LABELS = {
         "create": "créations",
         "update": "mises à jour",
@@ -124,25 +126,52 @@ class Notifier:
 
     @classmethod
     def headline(cls, result: dict) -> str:
-        """`1515 arrêtés intégrés (3 créés, 2 mis à jour)`: what is in DiaLog, what moved."""
-        integrated = result.get("integrated")
-        regulations = integrated.get("regulations") if isinstance(integrated, dict) else None
-        if not isinstance(regulations, int):
-            return "aucun résultat" if not result.get("success") else cls.format_counts(result)
-        integrated_label = f"intégré{'s' if regulations > 1 else ''}"
-        counts = cls.format_counts(result)
-        return f"{_plural(regulations, 'arrêté')} {integrated_label} ({counts})"
+        """`1515 arrêtés, 3085 mesures, 99,2 % du jeu retenu (+3, maj 2)`; only the writes
+        when the organization has several datasets, each on its own line."""
+        writes = cls.format_writes(result)
+        datasets = cls.datasets(result)
+        if len(datasets) > 1:
+            return writes
+        if datasets:
+            volume = datasets[0]
+        else:
+            integrated = result.get("integrated")
+            if not isinstance(integrated, dict) or "regulations" not in integrated:
+                return writes or ("" if result.get("success") else "aucun résultat")
+            volume = cls._format_volume(integrated)
+        return f"{volume} {writes}" if writes else volume
 
     @classmethod
-    def format_counts(cls, result: dict) -> str:
-        """The night's writes, without the zeros; `aucun changement` when there was none."""
-        parts = []
-        for key, label in cls.COUNT_LABELS:
-            value = cls._count(result.get(key))
-            if value:
-                plural = "s" if value > 1 and label not in cls.INVARIABLE_LABELS else ""
-                parts.append(f"{value} {label}{plural}")
-        return ", ".join(parts) or "aucun changement"
+    def format_writes(cls, result: dict) -> str:
+        """The night's writes as codes, `(+3, -1, maj 2, clos 3)`, zeros left out."""
+        codes = [
+            code.format(n) for key, code in cls.WRITE_CODES if (n := cls._count(result.get(key)))
+        ]
+        return f"({', '.join(codes)})" if codes else ""
+
+    @classmethod
+    def datasets(cls, result: dict) -> list[str]:
+        """One line per dataset; its label only when the organization has several."""
+        datasets = result.get("datasets")
+        if not isinstance(datasets, list):
+            return []
+        datasets = [d for d in datasets if isinstance(d, dict)]
+        return [
+            cls._format_volume(d, d.get("label") if len(datasets) > 1 else None) for d in datasets
+        ]
+
+    @staticmethod
+    def _format_volume(volume: dict, label: object = None) -> str:
+        """Regulations, measures, and the share of the dataset's restrictions retained."""
+        line = f"{volume.get('regulations', 0)} arrêtés, {volume.get('measures', 0)} mesures"
+        if isinstance(label, str) and label:
+            line = f"{label} : {line}"
+        restrictions = volume.get("restrictions")
+        retained = volume.get("retained")
+        if isinstance(restrictions, int) and restrictions > 0 and isinstance(retained, int):
+            rate = f"{100 * retained / restrictions:.1f}".replace(".", ",")
+            line += f", {rate} % du jeu retenu"
+        return line
 
     @staticmethod
     def _count(value) -> int:
@@ -177,7 +206,8 @@ class Notifier:
 
     @classmethod
     def review_lines(cls, result: dict) -> list[str]:
-        """What is new tonight, or held for a decision; shared with the GitHub summary."""
+        """What turns the line orange: new tonight, or held for a decision. Detailed in the
+        GitHub summary only; Tchap shows the icon."""
         lines = []
 
         held = result.get("held")
