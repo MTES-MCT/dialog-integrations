@@ -2,10 +2,17 @@
 with status handling and logging in one place."""
 
 import json
+from typing import Any
 
+import httpx
 from loguru import logger
 
 from api.dia_log_client import Client
+from api.dia_log_client.api.private import (
+    get_api_regulations_rejected_locations,
+    post_api_regulations_add,
+    put_api_regulations_update,
+)
 from api.dia_log_client.api.private.delete_api_regulations_delete import (
     sync_detailed as delete_regulation,
 )
@@ -15,17 +22,8 @@ from api.dia_log_client.api.private.get_api_organization_identifiers import (
 from api.dia_log_client.api.private.get_api_regulations_get import (
     sync_detailed as get_regulation,
 )
-from api.dia_log_client.api.private.get_api_regulations_rejected_locations import (
-    sync_detailed as get_rejected_locations,
-)
-from api.dia_log_client.api.private.post_api_regulations_add import (
-    sync_detailed as add_regulation,
-)
 from api.dia_log_client.api.private.put_api_regulations_publish import (
     sync_detailed as publish_regulation,
-)
-from api.dia_log_client.api.private.put_api_regulations_update import (
-    sync_detailed as update_regulation,
 )
 from api.dia_log_client.api.public.get_api_regulations_json import (
     sync_detailed as get_public_regulations,
@@ -36,7 +34,46 @@ from api.dia_log_client.models import (
     PostApiRegulationsAddBody,
     PutApiRegulationsUpdateBody,
 )
+from api.dia_log_client.types import UNSET
 from dialog.failures import WriteFailure
+
+
+# The writes and the read of their rejections skip the generated parsing of the answer: we
+# read the body ourselves, and its models raise on a `null` in a field we never use, which
+# would turn a write DiaLog made into an outage.
+def _send(client: Client, request: dict[str, Any]) -> httpx.Response:
+    return client.get_httpx_client().request(**request)
+
+
+def add_regulation(
+    *, client: Client, body: PostApiRegulationsAddBody, accept_with_errors: bool
+) -> httpx.Response:
+    # Without the flag, the request the pipeline sent before DiaLog had it.
+    flag = True if accept_with_errors else UNSET
+    return _send(client, post_api_regulations_add._get_kwargs(body=body, accept_with_errors=flag))
+
+
+def update_regulation(*, client: Client, body: PutApiRegulationsUpdateBody) -> httpx.Response:
+    request = put_api_regulations_update._get_kwargs(body=body, accept_with_errors=True)
+    return _send(client, request)
+
+
+def get_rejected_locations(*, identifier: str, client: Client) -> httpx.Response:
+    return _send(client, get_api_regulations_rejected_locations._get_kwargs(identifier))
+
+
+def _describe(rejected: dict) -> str:
+    """`measures[0].locations[2]: <motive>`, the position as sent."""
+    errors = rejected.get("errors")
+    if not isinstance(errors, list):
+        errors = []
+    motives = sorted(
+        {str(error.get("title")) for error in errors if isinstance(error, dict)} - {"None"}
+    )
+    position = (
+        f"measures[{rejected.get('measureIndex')}].locations[{rejected.get('locationIndex')}]"
+    )
+    return f"{position}: {', '.join(motives) or 'no motive given'}"
 
 
 class PublicExportUnreadable(Exception):
@@ -59,22 +96,23 @@ class DialogApi:
         self.rejected_locations: dict[str, list[dict]] = {}
 
     def _record_rejected_locations(self, identifier: str, content: bytes) -> None:
+        """Called once the write went through: an answer it cannot read costs the count of
+        one regulation, never the write."""
         try:
             rejected = json.loads(content).get("rejectedLocations") or []
         except (ValueError, AttributeError):
             rejected = []
+        rejected = [location for location in rejected if isinstance(location, dict)]
         if not rejected:
             self.rejected_locations.pop(identifier, None)
             return
         self.rejected_locations[identifier] = rejected
-        motives = sorted(
-            {
-                error.get("title", "")
-                for location in rejected
-                for error in location.get("errors", [])
-            }
+        # Info, not warning: the night report counts them, and a first run can leave out
+        # hundreds, enough to crowd the real alerts out of the CI summary.
+        logger.info(
+            f"{identifier} accepted without {len(rejected)} of its locations: "
+            + "; ".join(_describe(location) for location in rejected)
         )
-        logger.warning(f"{identifier} accepted without {len(rejected)} of its locations: {motives}")
 
     def _record_error_answer(self, verb: str, identifier: str, status: int, content: bytes) -> None:
         failure = WriteFailure(status)
@@ -184,6 +222,11 @@ class DialogApi:
             return True
         if resp.status_code == 200:
             self._record_rejected_locations(identifier, resp.content)
+        else:
+            logger.error(
+                f"Failed to read the rejected locations of {identifier} - "
+                f"got status {resp.status_code}"
+            )
         return True
 
     def update(self, regulation: PostApiRegulationsAddBody) -> bool:
@@ -194,7 +237,7 @@ class DialogApi:
         identifier = str(regulation.identifier)
         body = PutApiRegulationsUpdateBody.from_dict(regulation.to_dict())
         try:
-            resp = update_regulation(client=self.client, body=body, accept_with_errors=True)
+            resp = update_regulation(client=self.client, body=body)
         except Exception as e:
             self._record_no_answer("update", identifier, e)
             return False

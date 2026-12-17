@@ -1,10 +1,13 @@
 """The API wrapper turns each call into a boolean, whatever the client does."""
 
+import json
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from loguru import logger
 
+from api.dia_log_client import Client
 from api.dia_log_client.errors import UnexpectedStatus
 from api.dia_log_client.models import PostApiRegulationsAddBody
 from dialog import calls as api_module
@@ -179,22 +182,42 @@ REJECTED = (
 )
 
 
-def test_writes_ask_dialog_to_keep_what_it_can_take(api, monkeypatch):
-    sent = {}
+def test_writes_over_http_ask_for_partial_acceptance_and_survive_null_fields():
+    # The generated models raise on these `null`s; DiaLog's answers are read as bytes.
+    nulls = {"measureIndex": 0, "locationIndex": 1, "errors": None, "location": None}
+    answers = {
+        ("POST", "X-1"): (201, {"uuid": "u", "rejectedLocations": [nulls | {"createdAt": None}]}),
+        ("PUT", "X-1"): (200, {"rejectedLocations": [nulls]}),
+        ("POST", "X-2"): (422, {"violations": None, "rejectedLocations": [nulls]}),
+        ("POST", "Z-1"): (201, {"uuid": "u"}),
+    }
+    flags: dict[tuple[str, str], str | None] = {}
 
-    def add(client, body, **kwargs):
-        sent["add"] = kwargs
-        return response(201)
+    def dialog(request: httpx.Request) -> httpx.Response:
+        key = (request.method, json.loads(request.content)["identifier"])
+        flags[key] = request.url.params.get("acceptWithErrors")
+        status, body = answers[key]
+        return httpx.Response(status, json=body)
 
-    def update(client, body, **kwargs):
-        sent["update"] = kwargs
-        return response(200)
+    api = DialogApi(
+        Client(
+            base_url="https://dialog.test", httpx_args={"transport": httpx.MockTransport(dialog)}
+        )
+    )
+    assert api.add(regulation("X-1")) is True
+    assert api.update(regulation("X-1")) is True
+    assert api.add(regulation("X-2")) is False
+    assert api.add(regulation("Z-1"), accept_with_errors=False) is True
 
-    monkeypatch.setattr(api_module, "add_regulation", add)
-    monkeypatch.setattr(api_module, "update_regulation", update)
-    api.add(regulation())
-    api.update(regulation())
-    assert sent == {"add": {"accept_with_errors": True}, "update": {"accept_with_errors": True}}
+    assert api.rejected_locations == {"X-1": [nulls]}
+    assert api.write_failures == {"X-2": WriteFailure(422)}
+    # Without the flag, the zone flow sends the request it sent before DiaLog had one.
+    assert flags == {
+        ("POST", "X-1"): "true",
+        ("PUT", "X-1"): "true",
+        ("POST", "X-2"): "true",
+        ("POST", "Z-1"): None,
+    }
 
 
 def test_a_regulation_accepted_without_some_locations_keeps_them_aside(api, monkeypatch):
