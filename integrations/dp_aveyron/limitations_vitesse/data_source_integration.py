@@ -74,8 +74,6 @@ class DataSourceIntegration(BaseDataSourceIntegration):
             # Before the direction is read: a heavy goods limit reads its own.
             .pipe(add_heavy_goods_limits)
             .pipe(compute_location_fields)
-            # After the locations: the blocklist names stretches by their milestones.
-            .pipe(discard_refused_segments)
             # Before the rows are grouped into regulations.
             .pipe(self.apply_rules)
             # Before duplicates are merged: the rows fetched count them too.
@@ -84,29 +82,6 @@ class DataSourceIntegration(BaseDataSourceIntegration):
             .pipe(compute_vehicle_fields)
             .pipe(compute_split_order)
         )
-
-
-# Stretches the API refuses to geolocate, found by probing. One refused stretch sank its
-# whole regulation until DiaLog accepted partial writes (2026-12); it now leaves them out
-# itself. Keyed on milestones since the source has no line identifier.
-# Not a rule: PR 999 is accepted on 17 other stretches, and D888/D911 refuse 2 of 71 and 44.
-REFUSED_SEGMENTS: frozenset[str] = frozenset(
-    {
-        # 2026-09-07
-        "D1088B1-de-0+0-a-999+0",
-        "D888-de-84+468-a-85+945",
-        "D888-de-85+945-a-86+286",
-        "D911-de-15+52-a-16+242",
-        "D911-de-6+636-a-15+52",
-        "D920AB1-de-0+0-a-999+0",
-        "D920AB2-de-0+0-a-999+0",
-        # 2026-09-18
-        "D259-de-1+235-a-2+0",
-        "D259-de-2+0-a-999+0",
-        "D33-de-18+878-a-18+1017",
-        "D568-de-1+924-a-2+239",
-    }
-)
 
 
 # Another vehicle-class limit makes "every vehicle at 90" false, so the stretch is dropped.
@@ -175,33 +150,6 @@ def compute_split_order(df: pl.DataFrame) -> pl.DataFrame:
         .with_row_index("regulation_split_order")
         .with_columns(pl.col("regulation_split_order").cast(pl.Int64))
     )
-
-
-def segment_key() -> pl.Expr:
-    """`D920-de-39+719-a-39+880`: the only key of a row, the source ships none."""
-    return (
-        pl.col("location_road_number")
-        + pl.lit("-de-")
-        + pl.col("location_from_point_number")
-        + pl.lit("+")
-        + pl.col("location_from_abscissa").cast(pl.Utf8)
-        + pl.lit("-a-")
-        + pl.col("location_to_point_number")
-        + pl.lit("+")
-        + pl.col("location_to_abscissa").cast(pl.Utf8)
-    )
-
-
-def discard_refused_segments(df: pl.DataFrame):
-    """Drop the stretches the API cannot geolocate, before they sink their regulation."""
-    refused = segment_key().is_in(list(REFUSED_SEGMENTS))
-    n_refused = df.select(refused.sum()).item()
-    if n_refused:
-        logger.info(
-            f"Discarding {n_refused} stretches the API cannot geolocate "
-            f"(blocklist of {len(REFUSED_SEGMENTS)} entries, measured on the preprod)"
-        )
-    return df.filter(~refused)
 
 
 def measure_group_key() -> pl.Expr:

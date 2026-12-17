@@ -7,14 +7,12 @@ import polars as pl
 from api.dia_log_client.models import DirectionEnum
 from integrations.dp_aveyron.limitations_vitesse.data_source_integration import (
     MAX_IDENTIFIER_LENGTH,
-    REFUSED_SEGMENTS,
     DataSourceIntegration,
     add_heavy_goods_limits,
     compute_location_fields,
     compute_period_fields,
     compute_regulation_fields,
     compute_split_order,
-    discard_refused_segments,
     measure_group_key,
 )
 
@@ -365,45 +363,6 @@ def test_the_period_is_permanent_and_undated():
     assert result["period_start_date"].to_list() == [None]
     assert result["period_end_date"].to_list() == [None]
     assert result["period_is_permanent"].to_list() == [True]
-
-
-# --- Stretches the API refuses to geolocate ------------------------------------------
-
-
-def refusable(**overrides):
-    """A frame carrying the location fields the blocklist keys on."""
-    data = {
-        "location_road_number": ["D911"],
-        "location_from_point_number": ["6"],
-        "location_from_abscissa": [636],
-        "location_to_point_number": ["15"],
-        "location_to_abscissa": [52],
-    }
-    data.update(overrides)
-    return pl.DataFrame(data)
-
-
-def test_a_refused_stretch_is_dropped_before_it_sinks_its_regulation():
-    """The API validates a regulation as a whole: one refused stretch sinks it."""
-    assert "D911-de-6+636-a-15+52" in REFUSED_SEGMENTS
-
-    assert discard_refused_segments(refusable()).height == 0
-
-
-def test_a_neighbouring_stretch_of_the_same_road_is_kept():
-    """It is stretches that are refused, not roads — D911 has 44 emprises, 2 refused."""
-    kept = discard_refused_segments(
-        refusable(location_from_point_number=["20"], location_to_point_number=["21"])
-    )
-
-    assert kept.height == 1
-
-
-def test_the_blocklist_matches_on_the_whole_stretch_not_a_prefix():
-    """`D911-de-6+636-a-15+520` must not be caught by the entry ending in `15+52`."""
-    kept = discard_refused_segments(refusable(location_to_abscissa=[520]))
-
-    assert kept.height == 1
 
 
 def test_a_limit_leaves_the_pipeline_in_the_directions_it_holds_for_every_vehicle():
