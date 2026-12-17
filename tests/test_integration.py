@@ -46,17 +46,16 @@ PREFIX = "MGL-CHP-"
 class _RecordingApi:
     """Stands in for `DialogApi`: remembers every write, answers as configured."""
 
-    def __init__(self, add_ok=True, update_ok=True, delete_ok=True, partial=None):
+    def __init__(self, add_ok=True, update_ok=True, delete_ok=True, locations_left_out=None):
         self.posted: list[str] = []
         self.put: list[str] = []
         self.deleted: list[str] = []
         self.add_ok, self.update_ok, self.delete_ok = add_ok, update_ok, delete_ok
-        # Identifier → how many of its locations DiaLog leaves out when it accepts it.
-        self.partial: dict[str, int] = partial or {}
+        self.locations_left_out: dict[str, int] = locations_left_out or {}
         self.rejected_locations: dict[str, list[dict]] = {}
 
     def _leave_out(self, identifier: str) -> None:
-        if n := self.partial.get(identifier):
+        if n := self.locations_left_out.get(identifier):
             self.rejected_locations[identifier] = [{"locationIndex": i} for i in range(n)]
 
     def add(self, regulation):
@@ -706,10 +705,9 @@ def test_a_refused_content_is_not_an_error_and_an_outage_is(monkeypatch, tmp_pat
     ]
 
 
-def test_locations_left_out_of_an_accepted_regulation_are_counted(monkeypatch, tmp_path):
+def test_locations_left_out_of_written_and_closed_regulations_are_counted(monkeypatch, tmp_path):
     a, b, gone = f"{PREFIX}a", f"{PREFIX}b", f"{PREFIX}gone"
-    # The closure is a PUT with acceptWithErrors too: what it leaves out is counted.
-    api = _ReadingApi({gone: _read_of(gone)}, partial={a: 2, b: 1, gone: 1})
+    api = _ReadingApi({gone: _read_of(gone)}, locations_left_out={a: 2, b: 1, gone: 1})
     integration = _closing_org(monkeypatch, tmp_path, [a, b, f"{PREFIX}c"], [gone], api)
 
     outcome = integration.integrate_regulations()

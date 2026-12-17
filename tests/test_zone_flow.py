@@ -72,12 +72,12 @@ class FakeApi:
         )
         self.refuse_raw_geojson = False
         self.refuse_all = False
-        self.partial: list[bool] = []
+        self.accept_with_errors_flags: list[bool] = []
 
     def add(self, regulation, accept_with_errors=True):
         payload = regulation.to_dict()
         self.posts.append(payload)
-        self.partial.append(accept_with_errors)
+        self.accept_with_errors_flags.append(accept_with_errors)
         self.calls.append("post")
         if self.refuse_all:
             return False
@@ -176,15 +176,14 @@ def test_the_flag_routes_zone_regulations_through_the_flow(integration):
     integration.resolve_zones_to_sections = True
     integration._integrate_regulations_add([zone_regulation()])
     assert integration.api.calls == ["post", "get", "delete", "post"]
-    # A location left out of the draft would shift the sections onto the wrong zone.
-    assert integration.api.partial == [False, False]
+    assert integration.api.accept_with_errors_flags == [False, False]
 
 
 def test_the_flag_off_keeps_the_single_post(integration):
     integration.resolve_zones_to_sections = False
     integration._integrate_regulations_add([zone_regulation()])
     assert integration.api.calls == ["post"]
-    assert integration.api.partial == [True]
+    assert integration.api.accept_with_errors_flags == [True]
     assert integration.api.posts[0]["status"] == "published"
 
 

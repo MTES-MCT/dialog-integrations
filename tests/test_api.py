@@ -175,15 +175,7 @@ def test_public_identifiers_raise_on_an_unreadable_page(api, monkeypatch):
         api.public_identifiers("75104")
 
 
-REJECTED = (
-    b'{"uuid": "u", "rejectedLocations": [{"measureIndex": 0, "locationIndex": 1, '
-    b'"errors": [{"propertyPath": "measures[0].locations[1]", '
-    b'"title": "Cette adresse n\xe2\x80\x99est pas reconnue"}]}]}'
-)
-
-
 def test_writes_over_http_ask_for_partial_acceptance_and_survive_null_fields():
-    # The generated models raise on these `null`s; DiaLog's answers are read as bytes.
     nulls = {"measureIndex": 0, "locationIndex": 1, "errors": None, "location": None}
     answers = {
         ("POST", "X-1"): (201, {"uuid": "u", "rejectedLocations": [nulls | {"createdAt": None}]}),
@@ -213,7 +205,6 @@ def test_writes_over_http_ask_for_partial_acceptance_and_survive_null_fields():
 
     assert api.rejected_locations == {"X-1": [nulls]}
     assert api.write_failures == {"X-2": WriteFailure(422), "X-3": WriteFailure(422)}
-    # Without the flag, the zone flow sends the request it sent before DiaLog had one.
     assert flags == {
         ("POST", "X-1"): "true",
         ("PUT", "X-1"): "true",

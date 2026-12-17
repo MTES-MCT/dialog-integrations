@@ -48,7 +48,7 @@ def _send(client: Client, request: dict[str, Any]) -> httpx.Response:
 def add_regulation(
     *, client: Client, body: PostApiRegulationsAddBody, accept_with_errors: bool
 ) -> httpx.Response:
-    # Without the flag, the request the pipeline sent before DiaLog had it.
+    # UNSET, not False: the request DiaLog always took; how it reads `false` is untried.
     flag = True if accept_with_errors else UNSET
     return _send(client, post_api_regulations_add._get_kwargs(body=body, accept_with_errors=flag))
 
@@ -63,7 +63,6 @@ def get_rejected_locations(*, identifier: str, client: Client) -> httpx.Response
 
 
 def _describe(rejected: dict) -> str:
-    """`measures[0].locations[2]: <motive>`, the position as sent."""
     errors = rejected.get("errors")
     if not isinstance(errors, list):
         errors = []
@@ -91,8 +90,7 @@ class DialogApi:
     def __init__(self, client: Client):
         self.client = client
         self.write_failures: dict[str, WriteFailure] = {}
-        # Identifier → the locations DiaLog left out of a regulation it accepted, as it
-        # answered them (`measureIndex`, `locationIndex`, `errors`).
+        # Identifier → the `rejectedLocations` DiaLog answered for a regulation it accepted.
         self.rejected_locations: dict[str, list[dict]] = {}
 
     def _record_rejected_locations(self, identifier: str, content: bytes) -> None:
@@ -107,8 +105,7 @@ class DialogApi:
             self.rejected_locations.pop(identifier, None)
             return
         self.rejected_locations[identifier] = rejected
-        # Info, not warning: the night report counts them, and a first run can leave out
-        # hundreds, enough to crowd the real alerts out of the CI summary.
+        # Info: the report counts them; hundreds of warnings would crowd the CI summary.
         logger.info(
             f"{identifier} accepted without {len(rejected)} of its locations: "
             + "; ".join(_describe(location) for location in rejected)
@@ -191,9 +188,10 @@ class DialogApi:
     ) -> bool:
         """POST a regulation; True when the API answered 201, or when it exists anyway.
 
-        A location DiaLog cannot take is left out, the others kept (`acceptWithErrors`); the
-        regulation is refused (422) only when none is left. The router can answer 504 while
-        the back end commits, so a 5xx or a lost answer is followed by a GET.
+        With `accept_with_errors`, DiaLog leaves out a location it cannot take and refuses the
+        regulation (422) only when none is left; without, one such location refuses it. The
+        router can answer 504 while the back end commits, so a 5xx or a lost answer is followed
+        by a GET.
         """
         identifier = str(regulation.identifier)
         try:
@@ -210,8 +208,7 @@ class DialogApi:
         return True
 
     def _created_anyway(self, identifier: str) -> bool:
-        """Whether a POST whose answer was lost went through; its rejected locations are
-        then read back."""
+        """Whether a POST whose answer was lost went through."""
         if self.get(identifier) is None:
             return False
         logger.warning(f"{identifier} exists despite the failed answer: counted as created")
