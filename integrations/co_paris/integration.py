@@ -134,7 +134,15 @@ class SharedRun:
 def combine(city: IntegrationOutcome, prefecture: IntegrationOutcome) -> IntegrationOutcome:
     """One report for the organization: counts added up, the prefecture's apart."""
     out = copy.copy(city)
-    for name in ("created", "updated", "deleted", "rejections", "refused"):
+    for name in (
+        "created",
+        "updated",
+        "deleted",
+        "rejections",
+        "refused",
+        "rejected_locations",
+        "regulations_with_rejected_locations",
+    ):
         setattr(out, name, getattr(city, name) + getattr(prefecture, name))
     for name in ("regulations", "measures", "produced"):
         setattr(out, name, getattr(city, name) + getattr(prefecture, name))

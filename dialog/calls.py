@@ -148,7 +148,9 @@ class DialogApi:
             return None
         return json.loads(resp.content)
 
-    def add(self, regulation: PostApiRegulationsAddBody) -> bool:
+    def add(
+        self, regulation: PostApiRegulationsAddBody, *, accept_with_errors: bool = True
+    ) -> bool:
         """POST a regulation; True when the API answered 201, or when it exists anyway.
 
         A location DiaLog cannot take is left out, the others kept (`acceptWithErrors`); the
@@ -157,7 +159,9 @@ class DialogApi:
         """
         identifier = str(regulation.identifier)
         try:
-            resp = add_regulation(client=self.client, body=regulation, accept_with_errors=True)
+            resp = add_regulation(
+                client=self.client, body=regulation, accept_with_errors=accept_with_errors
+            )
         except Exception as e:
             self._record_no_answer("create", identifier, e)
             return self._created_anyway(identifier)

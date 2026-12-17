@@ -53,14 +53,28 @@ def test_a_failed_prefecture_run_leaves_the_city_run_whole(
 
 
 def test_the_two_outcomes_add_up():
-    city = IntegrationOutcome("co_paris", created=3, closed=None, planned={"create": 3})
+    city = IntegrationOutcome(
+        "co_paris",
+        created=3,
+        closed=None,
+        planned={"create": 3},
+        rejected_locations=4,
+        regulations_with_rejected_locations=2,
+    )
     city.source_alerts = ["texte libre"]
-    prefecture = IntegrationOutcome("co_paris_prefecture", created=2, closed=1)
+    prefecture = IntegrationOutcome(
+        "co_paris_prefecture",
+        created=2,
+        closed=1,
+        rejected_locations=1,
+        regulations_with_rejected_locations=1,
+    )
     prefecture.planned = {"create": 2, "close": 1}
     prefecture.source_alerts = ["texte libre"]
     prefecture.frozen_sources = {"eudonet": FAILED}
     out = paris.combine(city, prefecture)
     assert (out.organization, out.created, out.closed) == ("co_paris", 5, 1)
+    assert out.to_result()["rejected_locations"] == {"locations": 5, "regulations": 3}
     assert out.planned == {"create": 5, "close": 1}
     assert out.source_alerts == ["texte libre"]
     assert out.frozen_sources == {"eudonet (Préfecture de Police)": FAILED}

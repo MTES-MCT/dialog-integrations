@@ -589,7 +589,7 @@
                             "example": {
                                 "roadType": "lane",
                                 "namedStreet": {
-                                    "cityCode": "60560",
+                                    "cityCode": "60482",
                                     "cityLabel": "Orry-La-Ville",
                                     "roadName": "Rue de Sylvie",
                                     "direction": "BOTH"
@@ -915,6 +915,13 @@
                                         "example": "Travaux de voirie rue Exemple",
                                         "maxLength": 255
                                     },
+                                    "websiteUrl": {
+                                        "description": "Lien vers la page d'information de la collectivit\u00e9. Pris en compte uniquement si `subject` vaut `zfe`.",
+                                        "type": "string",
+                                        "example": "https://www.metropole-rouen-normandie.fr/zfe",
+                                        "nullable": true,
+                                        "maxLength": 255
+                                    },
                                     "measures": {
                                         "type": "array",
                                         "items": {
@@ -958,6 +965,10 @@
                                                                     "dimensions",
                                                                     "critair",
                                                                     "hazardousMaterials",
+                                                                    "passengerCar",
+                                                                    "lightCommercialVehicle",
+                                                                    "bus",
+                                                                    "motorcycle",
                                                                     "other"
                                                                 ]
                                                             },
@@ -979,6 +990,10 @@
                                                                     "police",
                                                                     "desserteLocale",
                                                                     "localResident",
+                                                                    "military",
+                                                                    "lowEmissionPublicTransport",
+                                                                    "disabledWithPermit",
+                                                                    "zfePass",
                                                                     "other"
                                                                 ]
                                                             },
@@ -1630,6 +1645,13 @@
                                         "example": "Travaux de voirie rue Exemple",
                                         "maxLength": 255
                                     },
+                                    "websiteUrl": {
+                                        "description": "Lien vers la page d'information de la collectivit\u00e9. Pris en compte uniquement si `subject` vaut `zfe`.",
+                                        "type": "string",
+                                        "example": "https://www.metropole-rouen-normandie.fr/zfe",
+                                        "nullable": true,
+                                        "maxLength": 255
+                                    },
                                     "measures": {
                                         "type": "array",
                                         "items": {
@@ -1673,6 +1695,10 @@
                                                                     "dimensions",
                                                                     "critair",
                                                                     "hazardousMaterials",
+                                                                    "passengerCar",
+                                                                    "lightCommercialVehicle",
+                                                                    "bus",
+                                                                    "motorcycle",
                                                                     "other"
                                                                 ]
                                                             },
@@ -1694,6 +1720,10 @@
                                                                     "police",
                                                                     "desserteLocale",
                                                                     "localResident",
+                                                                    "military",
+                                                                    "lowEmissionPublicTransport",
+                                                                    "disabledWithPermit",
+                                                                    "zfePass",
                                                                     "other"
                                                                 ]
                                                             },
@@ -2549,6 +2579,12 @@
                                             "description": "URL du document original de l'arr\u00eat\u00e9 (PDF ou autre) : fichier t\u00e9l\u00e9vers\u00e9 sur DiaLog, ou \u00e0 d\u00e9faut lien externe fourni par l'organisation. `null` si aucun document n'est associ\u00e9 \u00e0 l'arr\u00eat\u00e9.",
                                             "type": "string",
                                             "example": "https://storage.dialog.beta.gouv.fr/regulationOrder/123e4567/arrete.pdf",
+                                            "nullable": true
+                                        },
+                                        "websiteUrl": {
+                                            "description": "Lien vers la page d'information de la collectivit\u00e9 sur sa zone \u00e0 faibles \u00e9missions. Renseign\u00e9 uniquement pour un arr\u00eat\u00e9 dont le `subject` vaut `zfe`, `null` sinon.",
+                                            "type": "string",
+                                            "example": "https://www.metropole-rouen-normandie.fr/zfe",
                                             "nullable": true
                                         },
                                         "organization": {
@@ -3688,10 +3724,16 @@
                         "nullable": true
                     },
                     "direction": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/DirectionEnum"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     }
@@ -3741,10 +3783,16 @@
                         "nullable": true
                     },
                     "direction": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/DirectionEnum"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
@@ -3762,50 +3810,86 @@
             "SaveWholeCityExceptionDTO": {
                 "properties": {
                     "roadType": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/RoadTypeEnum"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
                     "namedStreet": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveNamedStreetDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
                     "departmentalRoad": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveNumberedRoadDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
                     "nationalRoad": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveNumberedRoadDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
                     "zone": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveZoneDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
                     "rawGeoJSON": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveRawGeoJSONDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     }
@@ -3872,10 +3956,16 @@
                         "default": []
                     },
                     "direction": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/DirectionEnum"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     }
@@ -3915,58 +4005,100 @@
             "SaveLocationDTO": {
                 "properties": {
                     "roadType": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/RoadTypeEnum"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
                     "namedStreet": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveNamedStreetDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
                     "departmentalRoad": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveNumberedRoadDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
                     "nationalRoad": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveNumberedRoadDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
                     "rawGeoJSON": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveRawGeoJSONDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
                     "zone": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveZoneDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
                     "wholeCity": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveWholeCityDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     }
@@ -4014,10 +4146,16 @@
             "SaveDailyRangeDTO": {
                 "properties": {
                     "recurrenceType": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/PeriodRecurrenceTypeEnum"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
@@ -4060,10 +4198,16 @@
                         "nullable": true
                     },
                     "recurrenceType": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/PeriodRecurrenceTypeEnum"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
@@ -4078,7 +4222,6 @@
                         "default": false
                     },
                     "timeSlots": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "type": "array",
@@ -4091,15 +4234,28 @@
                                 "additionalProperties": {
                                     "$ref": "#/components/schemas/SaveTimeSlotDTO"
                                 }
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ],
                         "default": []
                     },
                     "dailyRange": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveDailyRangeDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     }
@@ -4116,15 +4272,11 @@
                         "oneOf": [
                             {
                                 "type": "array",
-                                "items": {
-                                    "nullable": true
-                                }
+                                "items": {}
                             },
                             {
                                 "type": "object",
-                                "additionalProperties": {
-                                    "nullable": true
-                                }
+                                "additionalProperties": {}
                             }
                         ],
                         "default": []
@@ -4133,15 +4285,11 @@
                         "oneOf": [
                             {
                                 "type": "array",
-                                "items": {
-                                    "nullable": true
-                                }
+                                "items": {}
                             },
                             {
                                 "type": "object",
-                                "additionalProperties": {
-                                    "nullable": true
-                                }
+                                "additionalProperties": {}
                             }
                         ],
                         "default": []
@@ -4174,15 +4322,11 @@
                         "oneOf": [
                             {
                                 "type": "array",
-                                "items": {
-                                    "nullable": true
-                                }
+                                "items": {}
                             },
                             {
                                 "type": "object",
-                                "additionalProperties": {
-                                    "nullable": true
-                                }
+                                "additionalProperties": {}
                             }
                         ],
                         "default": []
@@ -4197,10 +4341,16 @@
             "SaveMeasureDTO": {
                 "properties": {
                     "type": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/MeasureTypeEnum"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     },
@@ -4247,10 +4397,16 @@
                         "default": []
                     },
                     "vehicleSet": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "$ref": "#/components/schemas/SaveVehicleSetDTO"
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     }
@@ -4285,8 +4441,11 @@
                         "type": "string",
                         "nullable": true
                     },
+                    "websiteUrl": {
+                        "type": "string",
+                        "nullable": true
+                    },
                     "measures": {
-                        "nullable": true,
                         "oneOf": [
                             {
                                 "type": "array",
@@ -4299,6 +4458,13 @@
                                 "additionalProperties": {
                                     "$ref": "#/components/schemas/SaveMeasureDTO"
                                 }
+                            },
+                            {
+                                "type": "object",
+                                "nullable": true,
+                                "enum": [
+                                    null
+                                ]
                             }
                         ]
                     }

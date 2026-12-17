@@ -10,6 +10,7 @@ stays on the platform: as the computed zone, or recreated from the original payl
 """
 
 import json
+from functools import partial
 from typing import Literal
 
 from loguru import logger
@@ -47,10 +48,13 @@ def create_zone_regulation(
     """The four calls, with their fallbacks. `regulation` carries the target status."""
     identifier = str(regulation.identifier)
     target_status = regulation.status
+    # Whole or refused: `zones_as_sections` pairs the computed sections by position, which a
+    # location left out of the draft would shift onto the wrong zone.
+    add = partial(api.add, accept_with_errors=False)
 
     draft = PostApiRegulationsAddBody.from_dict(regulation.to_dict())
     draft.status = PostApiRegulationsAddBodyStatus.DRAFT
-    if not api.add(draft):
+    if not add(draft):
         return "failed"
 
     original = regulation.to_dict()
@@ -71,10 +75,10 @@ def create_zone_regulation(
     if not api.delete(identifier):
         logger.warning(f"{identifier}: draft not deleted, publishing the zone as is")
         return _promote(api, identifier, target_status)
-    if api.add(PostApiRegulationsAddBody.from_dict(payload)):
+    if add(PostApiRegulationsAddBody.from_dict(payload)):
         return "created"
     logger.warning(f"{identifier}: sections refused, recreating the zone as computed")
-    return "created" if api.add(regulation) else "failed"
+    return "created" if add(regulation) else "failed"
 
 
 def computed_sections(api: DialogApi, identifier: str) -> list[list[str | None]]:
