@@ -41,16 +41,9 @@ def follow(
     still_pending: Collection[str],
     today: str,
 ) -> LeftOut:
-    """Compare tonight's left out (identifier → why) with the previous night's.
-
-    An expected reason is new when the regulation enters the set; a doubt, when the
-    regulation did not have it the night before, even on a reference night: DiaLog going
-    back on what it had taken is never expected.
-
-    A regulation leaves the set only on proof: written whole tonight, or gone from a source
-    that was read. One not tried tonight (a held batch, a frozen source, a regulation sent
-    once and unchanged since) is in `still_pending` and stays, or it would come back as new.
-    """
+    """Compare tonight's left out (identifier → why) with the previous night's. A doubt is
+    news even on a reference night: DiaLog going back on what it took is never expected. An
+    entry not tried tonight (`still_pending`) stays, or it would come back as new."""
     before = previous or {}
     entries = {
         i: {"since": before.get(i, {}).get("since", today), "why": why}

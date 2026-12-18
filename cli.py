@@ -122,8 +122,7 @@ def integrate(
     elif dry_run:
         typer.echo(outcome.report)
 
-    # Outages and refusals do not fail the run; a failed source or a refused key turns this
-    # organization's job red, whatever the others did.
+    # Outages and refusals never turn the job red: retried tomorrow, or refused every night.
     if outcome.failed_sources or outcome.credentials_refused:
         logger.error(
             f"{organization.name}: failed sources {outcome.failed_sources}, "

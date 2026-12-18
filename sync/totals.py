@@ -103,7 +103,5 @@ def volume_drops(previous: Totals | None, produced: dict[str, int]) -> dict[str,
 
 
 def _entry(value) -> dict[str, str]:
-    """`{"since", "why"}`; a bare day, as an earlier run wrote it, has no reason."""
-    if isinstance(value, dict):
-        return {"since": str(value.get("since", "")), "why": str(value.get("why", ""))}
-    return {"since": str(value), "why": ""}
+    value = value if isinstance(value, dict) else {}
+    return {"since": str(value.get("since", "")), "why": str(value.get("why", ""))}

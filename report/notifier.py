@@ -1,18 +1,11 @@
 """The daily Tchap report, formatted from the `--json` result of every organization's run
-(keyed `result_{org}`); `report.tchap_bot` posts it.
-
-One line per organization, with its regulations, measures and share of the dataset retained
-(one line per dataset when it has several) and the night's writes: ✅ when it ran as it
-should, ✅🟠 when the source works but something casts a doubt on it (minor manual review),
-❌ with its reason when a source is down. A regulation not wholly in DiaLog is expected: it
-is in the GitHub run summary only.
-"""
+(keyed `result_{org}`); `report.tchap_bot` posts it."""
 
 import html
 import json
 from datetime import datetime
 
-from dialog.failures import CREDENTIAL_CAUSES
+from dialog.failures import KEY_REFUSED_CAUSES
 from sync import left_out as reasons
 
 # Runs against any other host (a staging) are filed under their own section.
@@ -114,7 +107,6 @@ class Notifier:
         )
         return text_lines, item
 
-    # `+` created, `-` deleted, `maj` updated, `clos` closed.
     WRITE_CODES = (
         ("created", "+{}"),
         ("deleted", "-{}"),
@@ -166,7 +158,6 @@ class Notifier:
 
     @staticmethod
     def _format_volume(volume: dict, label: object = None) -> str:
-        """Regulations, measures, and the share of the dataset's restrictions retained."""
         line = f"{volume.get('regulations', 0)} arrêtés, {volume.get('measures', 0)} mesures"
         if isinstance(label, str) and label:
             line = f"{label} : {line}"
@@ -184,7 +175,7 @@ class Notifier:
 
     @classmethod
     def down_lines(cls, result: dict) -> list[str]:
-        """Why a source is down: failed to read, or collapsed. Empty when every source works."""
+        """Why the line is red: a refused key, a source failed or collapsed, a failed run."""
         frozen = result.get("frozen_sources")
         frozen = frozen if isinstance(frozen, dict) else {}
         drops = result.get("volume_drops")
@@ -194,7 +185,7 @@ class Notifier:
         refused_key = {
             cause: n
             for cause, n in (causes.items() if isinstance(causes, dict) else ())
-            if cause in CREDENTIAL_CAUSES
+            if cause in KEY_REFUSED_CAUSES
         }
         if refused_key:
             rendered = ", ".join(f"{cause} : {n}" for cause, n in refused_key.items())
@@ -236,7 +227,7 @@ class Notifier:
                     )
                     lines.append(f"{_plural(n, 'arrêté')} {agreed} pour la première fois")
         known = cls._count(left_out.get("known")) if isinstance(left_out, dict) else 0
-        # Only when it absorbed something: tonight's refusals then went unreported.
+        # Tonight's refusals went unreported: say they were absorbed.
         if result.get("left_out_reference") and known:
             lines.append(
                 f"première comparaison : {_plural(known, 'arrêté')} pas entièrement dans "
@@ -246,9 +237,8 @@ class Notifier:
 
     @classmethod
     def review_lines(cls, result: dict) -> list[str]:
-        """What turns the line orange: a doubt on whether the integration runs as it should
-        (a held batch, an outage, DiaLog going back on what it had taken, a source alert, an
-        unexplained total). Detailed in the GitHub summary; Tchap shows the icon only."""
+        """What turns the line orange: a doubt on whether the integration runs as it should.
+        Detailed in the GitHub summary; Tchap shows the icon only."""
         lines = []
 
         held = result.get("held")

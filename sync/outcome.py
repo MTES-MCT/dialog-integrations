@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from dialog.failures import CREDENTIAL_CAUSES
+from dialog.failures import KEY_REFUSED_CAUSES
 
 # Why a source is frozen for the run: nothing under its prefix is closed or deleted.
 FAILED = "failed"
@@ -36,8 +36,7 @@ class IntegrationOutcome:
     # Regulations the pipeline itself left out (a zone over parallel roads, a measure it
     # cannot build): not an API failure, retried every day.
     refused: int = 0
-    # Regulations not wholly in DiaLog, compared with the previous night (`sync.left_out`):
-    # only the new ones are news.
+    # Regulations not wholly in DiaLog, against the previous night (`sync.left_out`).
     left_out_new: dict[str, int] = field(default_factory=dict)
     left_out_known: int = 0
     left_out_resolved: int = 0
@@ -74,12 +73,11 @@ class IntegrationOutcome:
 
     @property
     def credentials_refused(self) -> bool:
-        return any(cause in CREDENTIAL_CAUSES for cause in self.error_causes)
+        return any(cause in KEY_REFUSED_CAUSES for cause in self.error_causes)
 
     def to_result(self) -> dict:
         """The JSON payload handed to the CI step and to the Tchap notifier."""
         result: dict = {
-            # A failed source, or a refused key, fails its organization in Tchap.
             "success": not self.failed_sources and not self.credentials_refused,
             "created": self.created,
             "updated": self.updated,
@@ -101,7 +99,6 @@ class IntegrationOutcome:
                 "known": self.left_out_known,
                 "resolved": self.left_out_resolved,
             }
-        # A first comparison that absorbed nothing has nothing to say.
         if self.left_out_reference and self.left_out_known:
             result["left_out_reference"] = True
         if self.rejected_locations:

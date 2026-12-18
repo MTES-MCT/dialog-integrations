@@ -19,10 +19,9 @@ OUTAGE_4XX = frozenset(
 UNRECORDED_CAUSE = "autre"
 
 
-# DiaLog refuses the organization's key: nothing can be written until it is replaced. Not
-# 403, which the API also answers about one regulation ("ne peut pas être supprimé").
-CREDENTIALS = frozenset({HTTPStatus.UNAUTHORIZED})
-CREDENTIAL_CAUSES = frozenset(f"HTTP {status.value}" for status in CREDENTIALS)
+# Not 403, which the API also answers about one regulation ("ne peut pas être supprimé").
+KEY_REFUSED_STATUSES = frozenset({HTTPStatus.UNAUTHORIZED})
+KEY_REFUSED_CAUSES = frozenset(f"HTTP {status.value}" for status in KEY_REFUSED_STATUSES)
 
 
 @dataclass(frozen=True)

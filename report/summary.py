@@ -39,7 +39,7 @@ def render_summary(
             news = Notifier.news_lines(result)
             details = down + review + news
             lines += [f"- {line}" for line in details] + ([""] if details else [])
-            lines += _expected(outcome)
+            lines += _left_out_lines(outcome)
         lines += _datasets_table(outcome.datasets)
         lines += [
             "<details><summary>Rapport de synchronisation</summary>",
@@ -93,8 +93,8 @@ def _datasets_table(datasets: list[dict]) -> list[str]:
     return rows + [""]
 
 
-def _expected(outcome: IntegrationOutcome) -> list[str]:
-    """What happens every night and stays out of Tchap: tonight's counts, the known ones."""
+def _left_out_lines(outcome: IntegrationOutcome) -> list[str]:
+    """Expected every night: stays out of Tchap."""
     parts = []
     if outcome.rejections:
         parts.append(f"{outcome.rejections} écritures refusées par DiaLog")

@@ -161,8 +161,8 @@ def follow_left_out(
     whole = {*written.created, *written.updated, *written.closed_digests, *written.deleted}
     whole -= set(tonight)
     previous = previous_totals.left_out if previous_totals else None
-    # Still to write: produced, under a frozen source (read or not, in DiaLog or not),
-    # unbuilt, or left the source but still in DiaLog.
+    # Not proven out of the set (`left_out.follow`); a frozen source holds even what it did
+    # not read.
     removals = {*plan.deletions.identifiers, *(plan.closures.identifiers if plan.closures else ())}
     pending = {
         i

@@ -30,7 +30,7 @@ def test_the_results_left_by_the_jobs_are_read_and_a_missing_one_is_a_failure(tm
     }
 
 
-def test_only_a_failed_source_fails_the_command(monkeypatch):
+def test_a_failed_source_or_a_refused_key_fails_the_command_refusals_do_not(monkeypatch):
     from typer.testing import CliRunner
 
     from sync.outcome import IntegrationOutcome
@@ -49,7 +49,7 @@ def test_only_a_failed_source_fails_the_command(monkeypatch):
         )
         return CliRunner().invoke(cli.app, ["integrate", "co_brest", "--json"])
 
-    # Refusals are expected every night: reported when new, never a red job.
+    # Refusals are expected every night: never a red job.
     refused = run(IntegrationOutcome("co_brest", rejections=30, produced=100))
     failed = run(IntegrationOutcome("co_brest", frozen_sources={"permanent_lineaire": "failed"}))
 

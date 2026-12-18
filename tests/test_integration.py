@@ -707,7 +707,6 @@ def test_a_refused_content_is_not_an_error_and_an_outage_is(monkeypatch, tmp_pat
     assert Notifier.news_lines(outcome.to_result()) == [
         "2 arrêtés refusés par DiaLog pour la première fois"
     ]
-    # Refused again the next night, they are known.
     tomorrow = integration.integrate_regulations()
     assert Notifier.news_lines(tomorrow.to_result()) == []
     assert (tomorrow.rejections, tomorrow.left_out_known) == (2, 2)
