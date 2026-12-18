@@ -73,6 +73,8 @@ def test_a_night_reads_one_line_per_organization_and_one_per_dataset_when_severa
     [
         {"held": {"delete": 3, "update": 885}, "held_caps": {"update": 20}},
         {"errors": 3, "error_causes": {"HTTP 500": 3}},
+        # About one regulation: not the key.
+        {"errors": 1, "error_causes": {"HTTP 403": 1}},
         {"total_shift": {"dialog": [1534, 2342], "produced": [774, 808]}},
         {"source_alerts": ["texte libre non lu : 120 fois"]},
         {"left_out": {"new": {"rejected_update": 1}}},
