@@ -134,17 +134,29 @@ class SharedRun:
 def combine(city: IntegrationOutcome, prefecture: IntegrationOutcome) -> IntegrationOutcome:
     """One report for the organization: counts added up, the prefecture's apart."""
     out = copy.copy(city)
-    for name in ("created", "updated", "deleted", "rejections", "refused"):
+    for name in (
+        "created",
+        "updated",
+        "deleted",
+        "rejections",
+        "refused",
+        "rejected_locations",
+        "regulations_with_rejected_locations",
+    ):
         setattr(out, name, getattr(city, name) + getattr(prefecture, name))
     for name in ("regulations", "measures", "produced"):
         setattr(out, name, getattr(city, name) + getattr(prefecture, name))
+    out.left_out_known = city.left_out_known + prefecture.left_out_known
+    out.left_out_resolved = city.left_out_resolved + prefecture.left_out_resolved
+    out.left_out_reference = city.left_out_reference or prefecture.left_out_reference
     if city.closed is not None or prefecture.closed is not None:
         out.closed = (city.closed or 0) + (prefecture.closed or 0)
-    for name in ("error_causes", "planned", "held"):
+    for name in ("error_causes", "planned", "held", "left_out_new"):
         merged = dict(getattr(city, name))
         for key, count in getattr(prefecture, name).items():
             merged[key] = merged.get(key, 0) + count
         setattr(out, name, merged)
+    out.held_caps = {**prefecture.held_caps, **city.held_caps}
     out.source_alerts = list(dict.fromkeys([*city.source_alerts, *prefecture.source_alerts]))
     out.datasets = [*city.datasets, *prefecture.datasets]
     out.total_shift = city.total_shift

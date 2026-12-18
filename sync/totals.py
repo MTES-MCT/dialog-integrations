@@ -31,6 +31,8 @@ class Totals:
     dialog_in_prefix: int
     produced: int
     sources: dict[str, int] = field(default_factory=dict)
+    # Regulations not wholly in DiaLog (`sync.left_out`); None when never recorded.
+    left_out: dict[str, dict[str, str]] | None = None
 
 
 class TotalsStore:
@@ -44,10 +46,16 @@ class TotalsStore:
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
             sources = payload.get("sources") or {}
+            left_out = payload.get("left_out")
             return Totals(
                 dialog_in_prefix=int(payload["dialog_in_prefix"]),
                 produced=int(payload["produced"]),
                 sources={str(name): int(count) for name, count in sources.items()},
+                left_out=(
+                    {str(i): _entry(value) for i, value in left_out.items()}
+                    if isinstance(left_out, dict)
+                    else None
+                ),
             )
         except FileNotFoundError:
             return None
@@ -92,3 +100,8 @@ def volume_drops(previous: Totals | None, produced: dict[str, int]) -> dict[str,
         if today < share * before:
             drops[name] = [before, today]
     return drops
+
+
+def _entry(value) -> dict[str, str]:
+    value = value if isinstance(value, dict) else {}
+    return {"since": str(value.get("since", "")), "why": str(value.get("why", ""))}

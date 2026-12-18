@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from dialog.failures import KEY_REFUSED_CAUSES
+
 # Why a source is frozen for the run: nothing under its prefix is closed or deleted.
 FAILED = "failed"
 
@@ -12,14 +14,6 @@ PAUSED = "paused"
 
 
 VOLUME = "volume"
-
-
-# A few refusals are expected every night (2026-09-24: 2 at Brest, 2 in Sarthe, 1 at
-# Rennes): flagged beyond the larger of floor and share, chosen on 2026-09-29.
-REJECTION_ALERT_FLOOR = 10
-
-
-REJECTION_ALERT_SHARE = 0.05
 
 
 @dataclass
@@ -36,12 +30,21 @@ class IntegrationOutcome:
     # Outages do not fail the run: only a non-zero exit of the command does.
     error_causes: dict[str, int] = field(default_factory=dict)
     rejections: int = 0
-    rejection_alert_floor: int = REJECTION_ALERT_FLOOR
+    # Locations DiaLog left out of the regulations it accepted, and in how many regulations.
+    rejected_locations: int = 0
+    regulations_with_rejected_locations: int = 0
     # Regulations the pipeline itself left out (a zone over parallel roads, a measure it
     # cannot build): not an API failure, retried every day.
     refused: int = 0
+    # Regulations not wholly in DiaLog, against the previous night (`sync.left_out`).
+    left_out_new: dict[str, int] = field(default_factory=dict)
+    left_out_known: int = 0
+    left_out_resolved: int = 0
+    left_out_reference: bool = False
     planned: dict[str, int] = field(default_factory=dict)
     held: dict[str, int] = field(default_factory=dict)
+    # The cap of each batch held for being over it; the other held batches wait behind.
+    held_caps: dict[str, int] = field(default_factory=dict)
     source: dict[str, int] = field(default_factory=dict)
     source_alerts: list[str] = field(default_factory=list)
     # Rows read from the sources; `regulations` and `measures` are those in DiaLog after
@@ -69,16 +72,13 @@ class IntegrationOutcome:
         return [name for name, why in self.frozen_sources.items() if why == FAILED]
 
     @property
-    def rejections_alarming(self) -> bool:
-        return self.rejections > max(
-            self.rejection_alert_floor, REJECTION_ALERT_SHARE * self.produced
-        )
+    def credentials_refused(self) -> bool:
+        return any(cause in KEY_REFUSED_CAUSES for cause in self.error_causes)
 
     def to_result(self) -> dict:
         """The JSON payload handed to the CI step and to the Tchap notifier."""
         result: dict = {
-            # A failed source fails its organization in Tchap, whatever the others did.
-            "success": not self.failed_sources,
+            "success": not self.failed_sources and not self.credentials_refused,
             "created": self.created,
             "updated": self.updated,
             "deleted": self.deleted,
@@ -93,8 +93,19 @@ class IntegrationOutcome:
             result["error_causes"] = self.error_causes
         if self.rejections:
             result["rejected"] = self.rejections
-        if self.rejections_alarming:
-            result["rejected_alert"] = True
+        if self.left_out_new or self.left_out_known or self.left_out_resolved:
+            result["left_out"] = {
+                "new": self.left_out_new,
+                "known": self.left_out_known,
+                "resolved": self.left_out_resolved,
+            }
+        if self.left_out_reference and self.left_out_known:
+            result["left_out_reference"] = True
+        if self.rejected_locations:
+            result["rejected_locations"] = {
+                "locations": self.rejected_locations,
+                "regulations": self.regulations_with_rejected_locations,
+            }
         if self.total_shift:
             result["total_shift"] = self.total_shift
         if self.frozen_sources:
@@ -105,6 +116,8 @@ class IntegrationOutcome:
             result["refused"] = self.refused
         if self.held:
             result["held"] = self.held
+        if self.held_caps:
+            result["held_caps"] = self.held_caps
         if self.source:
             result["source"] = self.source
         if self.source_alerts:

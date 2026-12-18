@@ -233,6 +233,7 @@ jobs:
           TCHAP_ACCESS_TOKEN: ${{ secrets.TCHAP_ACCESS_TOKEN }}
           # An organization of the plan without a result file is reported as failed.
           EXPECTED: ${{ needs.plan.outputs.organizations }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           mkdir -p results
-          uv run dialog notify --results-dir results --expected "$EXPECTED"
+          uv run dialog notify --results-dir results --expected "$EXPECTED" --run-url "$RUN_URL"

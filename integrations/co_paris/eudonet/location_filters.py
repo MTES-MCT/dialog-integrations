@@ -1,8 +1,6 @@
-import json
 import re
 import unicodedata
 from functools import lru_cache
-from pathlib import Path
 
 import polars as pl
 
@@ -14,7 +12,6 @@ from .verdicts import (
     BOUND_QUALIFIER,
     COPIED_LOCATION,
     POINT_BEYOND_PARKING,
-    REFUSED_LOCATION,
     among,
     refusal,
     refusals,
@@ -87,13 +84,6 @@ def judge_copied_locations(df: pl.DataFrame, alive: pl.Series) -> pl.DataFrame:
     return df.with_columns(among(alive, refusals(statuses)).alias(COPIED_LOCATION.column))
 
 
-# DiaLog refuses a whole regulation over one location it cannot geocode, without saying which
-# (13 % of the regulations on staging, 2026-09-23); the list is kept until probed again.
-REFUSED_LOCATIONS_PATH = Path(__file__).with_name("refused_locations.json")
-# A temporary filter, to switch off the day the back drops the location it cannot
-# geocode instead of refusing the whole regulation.
-DROP_REFUSED_LOCATIONS = True
-
 BOUND_QUALIFIER_COLUMNS = (
     "l_from_number_complement",
     "l_to_number_complement",
@@ -152,18 +142,3 @@ def judge_points_beyond_parking(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(
         refusal(pl.when(beyond).then(pl.col("measure_type_"))).alias(POINT_BEYOND_PARKING.column)
     )
-
-
-def load_refused_locations(path: Path = REFUSED_LOCATIONS_PATH) -> dict[int, str]:
-    """Eudonet location `FileId` → the motive DiaLog gave when it refused it alone."""
-    entries = json.loads(path.read_text(encoding="utf-8"))["locations"]
-    return {entry["l_file_id"]: entry["motive"] for entry in entries}
-
-
-def judge_refused_locations(df: pl.DataFrame) -> pl.DataFrame:
-    """Refuse the locations DiaLog refuses to geocode, so that their regulation goes through,
-    with the motive DiaLog gave. A regulation whose every location is listed goes with them.
-    """
-    refused = load_refused_locations() if DROP_REFUSED_LOCATIONS else {}
-    motive = pl.col("l_file_id").replace_strict(refused, default=None, return_dtype=pl.String)
-    return df.with_columns(refusal(motive).alias(REFUSED_LOCATION.column))

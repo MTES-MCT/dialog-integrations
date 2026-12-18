@@ -30,7 +30,7 @@ def test_the_results_left_by_the_jobs_are_read_and_a_missing_one_is_a_failure(tm
     }
 
 
-def test_a_failed_source_or_too_many_refusals_fail_the_command(monkeypatch):
+def test_a_failed_source_or_a_refused_key_fails_the_command_refusals_do_not(monkeypatch):
     from typer.testing import CliRunner
 
     from sync.outcome import IntegrationOutcome
@@ -49,10 +49,11 @@ def test_a_failed_source_or_too_many_refusals_fail_the_command(monkeypatch):
         )
         return CliRunner().invoke(cli.app, ["integrate", "co_brest", "--json"])
 
-    healthy = run(IntegrationOutcome("co_brest", rejections=2, produced=100))
-    failed = run(IntegrationOutcome("co_brest", frozen_sources={"permanent_lineaire": "failed"}))
+    # Refusals are expected every night: never a red job.
     refused = run(IntegrationOutcome("co_brest", rejections=30, produced=100))
+    failed = run(IntegrationOutcome("co_brest", frozen_sources={"permanent_lineaire": "failed"}))
 
-    assert healthy.exit_code == 0
+    assert refused.exit_code == 0
     assert failed.exit_code == 1 and '"success": false' in failed.stdout
-    assert refused.exit_code == 1
+    refused_key = run(IntegrationOutcome("co_brest", error_causes={"HTTP 401": 2}))
+    assert refused_key.exit_code == 1

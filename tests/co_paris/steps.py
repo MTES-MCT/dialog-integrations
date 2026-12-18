@@ -12,7 +12,6 @@ from integrations.co_paris.eudonet.location_filters import (
     judge_bound_qualifiers,
     judge_copied_locations,
     judge_points_beyond_parking,
-    judge_refused_locations,
 )
 from integrations.co_paris.eudonet.locations import (
     judge_location_fields,
@@ -44,7 +43,6 @@ from integrations.co_paris.eudonet.verdicts import (
     OUT_OF_STATE,
     POINT_BEYOND_PARKING,
     PUBLISHED_ELSEWHERE,
-    REFUSED_LOCATION,
     SOME_DAYS_ONLY,
     SPEED_UNREADABLE,
     SUPERSEDED_BY_LINK,
@@ -163,10 +161,6 @@ def arbitrate_one_way_streets(df: pl.DataFrame) -> pl.DataFrame:
 
 def discard_points_beyond_parking(df: pl.DataFrame) -> pl.DataFrame:
     return drop_refused(judge_points_beyond_parking(df), POINT_BEYOND_PARKING)
-
-
-def discard_refused_locations(df: pl.DataFrame) -> pl.DataFrame:
-    return drop_refused(judge_refused_locations(df), REFUSED_LOCATION)
 
 
 def discard_measures_with_copied_locations(df: pl.DataFrame) -> pl.DataFrame:

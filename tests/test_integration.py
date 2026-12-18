@@ -46,18 +46,26 @@ PREFIX = "MGL-CHP-"
 class _RecordingApi:
     """Stands in for `DialogApi`: remembers every write, answers as configured."""
 
-    def __init__(self, add_ok=True, update_ok=True, delete_ok=True):
+    def __init__(self, add_ok=True, update_ok=True, delete_ok=True, locations_left_out=None):
         self.posted: list[str] = []
         self.put: list[str] = []
         self.deleted: list[str] = []
         self.add_ok, self.update_ok, self.delete_ok = add_ok, update_ok, delete_ok
+        self.locations_left_out: dict[str, int] = locations_left_out or {}
+        self.rejected_locations: dict[str, list[dict]] = {}
+
+    def _leave_out(self, identifier: str) -> None:
+        if n := self.locations_left_out.get(identifier):
+            self.rejected_locations[identifier] = [{"locationIndex": i} for i in range(n)]
 
     def add(self, regulation):
         self.posted.append(str(regulation.identifier))
+        self._leave_out(str(regulation.identifier))
         return self.add_ok
 
     def update(self, regulation):
         self.put.append(str(regulation.identifier))
+        self._leave_out(str(regulation.identifier))
         return self.update_ok
 
     def delete(self, identifier, *, missing_is_gone=False):
@@ -688,13 +696,70 @@ def test_a_refused_content_is_not_an_error_and_an_outage_is(monkeypatch, tmp_pat
         identifier_prefix=PREFIX,
     )
 
+    TotalsStore("co_test", base_dir=tmp_path).save(Totals(1, 4, left_out={}))
+
     outcome = integration.integrate_regulations()
 
     assert outcome.created == 1
-    assert Notifier.format_alerts(outcome.to_result()) == [
-        "⚠️ Attention : 1 erreur lors des écritures (HTTP 502 : 1)",
-        "2 refusés par DiaLog",
+    assert Notifier.review_lines(outcome.to_result()) == [
+        "1 écriture en panne (HTTP 502 : 1), à nouveau tenté demain"
     ]
+    assert Notifier.news_lines(outcome.to_result()) == [
+        "2 arrêtés refusés par DiaLog pour la première fois"
+    ]
+    tomorrow = integration.integrate_regulations()
+    assert Notifier.news_lines(tomorrow.to_result()) == []
+    assert (tomorrow.rejections, tomorrow.left_out_known) == (2, 2)
+
+
+def test_locations_left_out_of_written_and_closed_regulations_are_counted(monkeypatch, tmp_path):
+    a, b, gone = f"{PREFIX}a", f"{PREFIX}b", f"{PREFIX}gone"
+    api = _ReadingApi({gone: _read_of(gone)}, locations_left_out={a: 2, b: 1, gone: 1})
+    integration = _closing_org(monkeypatch, tmp_path, [a, b, f"{PREFIX}c"], [gone], api)
+    TotalsStore("co_test", base_dir=tmp_path).save(Totals(4, 3, left_out={}))
+
+    outcome = integration.integrate_regulations()
+
+    assert (outcome.created, outcome.closed, outcome.rejections) == (3, 1, 0)
+    assert outcome.rejected_locations == 4
+    assert Notifier.news_lines(outcome.to_result()) == [
+        "2 arrêtés intégrés sans certaines de leurs emprises pour la première fois"
+    ]
+    # The closed one was wholly in DiaLog: losing locations there is a doubt.
+    assert Notifier.review_lines(outcome.to_result()) == [
+        "1 arrêté déjà dans DiaLog réécrit sans certaines de ses emprises"
+    ]
+
+
+class _RefusingUpdatesApi(_ReadingApi):
+    """DiaLog refuses every PUT (422): a closure is one."""
+
+    def __init__(self, reads):
+        super().__init__(reads)
+        self.write_failures: dict[str, WriteFailure] = {}
+
+    def update(self, regulation):
+        super().update(regulation)
+        self.write_failures[str(regulation.identifier)] = WriteFailure(422)
+        return False
+
+
+def test_a_refused_closure_is_a_doubt_the_night_it_appears_only(monkeypatch, tmp_path):
+    a, gone = f"{PREFIX}a", f"{PREFIX}gone"
+    api = _RefusingUpdatesApi({gone: _read_of(gone)})
+    integration = _closing_org(monkeypatch, tmp_path, [a], [a, gone], api)
+    # Already followed, created without a location: a refused closure is still a doubt.
+    partial = {gone: {"since": "2026-12-01", "why": "partial"}}
+    TotalsStore("co_test", base_dir=tmp_path).save(Totals(2, 1, left_out=partial))
+
+    first = integration.integrate_regulations()
+    tomorrow = integration.integrate_regulations()
+
+    assert Notifier.review_lines(first.to_result()) == [
+        "1 clôture ou suppression refusée par DiaLog : cet arrêté reste en vigueur"
+    ]
+    assert api.put.count(gone) == 2
+    assert Notifier.review_lines(tomorrow.to_result()) == []
 
 
 def test_the_total_in_dialog_is_compared_with_the_previous_run(monkeypatch, tmp_path):
@@ -710,16 +775,16 @@ def test_the_total_in_dialog_is_compared_with_the_previous_run(monkeypatch, tmp_
 
     outcome = integration.integrate_regulations()
 
-    assert Notifier.format_alerts(outcome.to_result()) == [
-        "⚠️ changement important du nombre total d'arrêtés de l'organisation dans DiaLog : "
+    assert Notifier.review_lines(outcome.to_result()) == [
+        "changement important du nombre total d'arrêtés de l'organisation dans DiaLog : "
         "4 → 8 (produits par la pipeline : 4 → 4)"
     ]
-    assert store.load() == Totals(dialog_in_prefix=8, produced=4, sources={"fake": 4})
+    assert store.load() == Totals(dialog_in_prefix=8, produced=4, sources={"fake": 4}, left_out={})
 
     limited = integration.integrate_regulations(limit_to=[f"{PREFIX}new0"])
 
     assert limited.total_shift is None
-    assert store.load() == Totals(dialog_in_prefix=8, produced=4, sources={"fake": 4})
+    assert store.load() == Totals(dialog_in_prefix=8, produced=4, sources={"fake": 4}, left_out={})
 
 
 @pytest.mark.parametrize(

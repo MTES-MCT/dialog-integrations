@@ -5,7 +5,7 @@ Counters come from the run's outcome and alerts from a loguru sink, never from p
 
 from collections.abc import Iterable, Mapping
 
-from report.notifier import Notifier
+from report.notifier import DOWN, OK, REVIEW, Notifier
 from sync.outcome import IntegrationOutcome
 
 # Beyond this, a list of alerts says "something is very wrong" better than its content.
@@ -25,7 +25,7 @@ def render_summary(
     if failure is not None:
         lines += [f"❌ **Échec de l'intégration** : `{failure}`", ""]
     if outcome is not None:
-        counts = Notifier._format_counts(outcome.to_result()) or "aucune écriture"
+        result = outcome.to_result()
         if outcome.dry_run:
             planned = ", ".join(
                 f"{n} {Notifier.HELD_LABELS.get(op, op)}"
@@ -33,10 +33,13 @@ def render_summary(
             )
             lines += [f"🧪 Simulation, rien n'a été écrit. Prévu : {planned or 'rien'}", ""]
         else:
-            lines += [f"✅ {counts}", ""]
-            alerts = Notifier.format_alerts(outcome.to_result())
-            if alerts:
-                lines += [f"- {alert}" for alert in alerts] + [""]
+            down, review = Notifier.down_lines(result), Notifier.review_lines(result)
+            icon = DOWN if down else REVIEW if review else OK
+            lines += [f"{icon} {Notifier.headline(result) or 'aucune écriture'}", ""]
+            news = Notifier.news_lines(result)
+            details = down + review + news
+            lines += [f"- {line}" for line in details] + ([""] if details else [])
+            lines += _left_out_lines(outcome)
         lines += _datasets_table(outcome.datasets)
         lines += [
             "<details><summary>Rapport de synchronisation</summary>",
@@ -88,3 +91,26 @@ def _datasets_table(datasets: list[dict]) -> list[str]:
             f"| {retained if retained is not None else '—'} | {share} |"
         )
     return rows + [""]
+
+
+def _left_out_lines(outcome: IntegrationOutcome) -> list[str]:
+    """Expected every night: stays out of Tchap."""
+    parts = []
+    if outcome.rejections:
+        parts.append(f"{outcome.rejections} écritures refusées par DiaLog")
+    if outcome.refused:
+        parts.append(f"{outcome.refused} écartés par la pipeline")
+    if outcome.rejected_locations:
+        parts.append(
+            f"{outcome.rejected_locations} emprises écartées par DiaLog dans "
+            f"{outcome.regulations_with_rejected_locations} arrêtés écrits"
+        )
+    tonight = f"Cette nuit : {', '.join(parts)}" if parts else "Cette nuit : rien d'écarté"
+    if not outcome.state_saved:
+        # Nothing compared tonight (`--identifiers`, every source frozen): no count to give.
+        return [tonight, ""]
+    known = (
+        f"Pas entièrement dans DiaLog : {outcome.left_out_known} connus, "
+        f"{outcome.left_out_resolved} levés cette nuit"
+    )
+    return [tonight, "", known, ""]

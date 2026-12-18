@@ -1,10 +1,16 @@
-"""What a night leaves for the next one: the snapshot of what was sent, and the volumes."""
+"""What a night leaves for the next one: the snapshot of what was sent, the volumes, and
+the regulations not wholly in DiaLog."""
+
+from datetime import datetime
 
 from loguru import logger
 
 from payloads.regulations import is_part_of
+from run.freeze import frozen_prefixes
 from run.sources import Production
 from run.writes import Written
+from sync import left_out
+from sync.dating import PARIS
 from sync.digest import Digest
 from sync.outcome import IntegrationOutcome
 from sync.plan import ReconciliationPlan
@@ -110,6 +116,7 @@ def save_totals(
     production: Production,
     plan: ReconciliationPlan,
     outcome: IntegrationOutcome,
+    written: Written,
 ) -> None:
     # A frozen source keeps its previous count as the baseline: a collapse is
     # judged against the last volume that was trusted, until it is released.
@@ -120,12 +127,50 @@ def save_totals(
             counts[name] = before
         else:
             counts.pop(name, None)
+    frozen = tuple(frozen_prefixes(outcome.frozen_sources, production.prefix_of))
+    followed = follow_left_out(previous_totals, production, plan, written, frozen)
+    outcome.left_out_new = followed.new
+    outcome.left_out_known = followed.known
+    outcome.left_out_resolved = followed.resolved
+    outcome.left_out_reference = followed.reference
+    if followed.new_identifiers:
+        logger.warning(
+            f"{len(followed.new_identifiers)} regulations newly not wholly in DiaLog "
+            f"{followed.new}: {list(followed.new_identifiers)[:20]}"
+        )
     current = Totals(
         dialog_in_prefix=plan.remote_in_prefix + outcome.created - outcome.deleted,
         produced=len(production.regulations),
         sources=counts,
+        left_out=followed.entries,
     )
     outcome.total_shift = total_shift(previous_totals, current)
     if outcome.total_shift:
         logger.warning(f"DiaLog total moved without production: {outcome.total_shift}")
     totals.save(current)
+
+
+def follow_left_out(
+    previous_totals: Totals | None,
+    production: Production,
+    plan: ReconciliationPlan,
+    written: Written,
+    frozen: tuple[str, ...] = (),
+) -> left_out.LeftOut:
+    tonight = dict.fromkeys(production.unbuilt, left_out.REFUSED) | written.left_out
+    whole = {*written.created, *written.updated, *written.closed_digests, *written.deleted}
+    whole -= set(tonight)
+    previous = previous_totals.left_out if previous_totals else None
+    # Not proven out of the set (`left_out.follow`); a frozen source holds even what it did
+    # not read.
+    removals = {*plan.deletions.identifiers, *(plan.closures.identifiers if plan.closures else ())}
+    pending = {
+        i
+        for i in previous or ()
+        if i in production.digests
+        or (frozen and i.startswith(frozen))
+        or i in removals
+        or is_part_of(i, production.unbuilt)
+    }
+    today = datetime.now(PARIS).date().isoformat()
+    return left_out.follow(previous, tonight, whole, pending, today)

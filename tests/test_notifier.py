@@ -1,325 +1,226 @@
 """The integration report: how the results of every organization read in Tchap."""
 
+import json
+
 import pytest
 
 from report.notifier import Notifier
 
-# Deliberately out of order: GitHub matrix job outputs have no guaranteed order.
-RESULTS = {
-    "result_dp_sarthe": '{"success":false}',
-    "result_co_brest": '{"success":true}',
-}
+STAGING = "dialog-staging-sandbox.osc-fr1.scalingo.io"
 
 
-@pytest.fixture
-def notifier():
-    return Notifier()
+def result(**fields) -> str:
+    return json.dumps({"success": True, **fields}, ensure_ascii=False)
 
 
-def test_every_organization_is_listed_in_a_stable_order(notifier):
-    body, formatted_body = notifier.format_message(RESULTS)
-
-    assert "✅ co_brest : Importé avec succès" in body
-    assert "❌ dp_sarthe : Erreur lors de l'import" in body
-    assert body.index("co_brest") < body.index("dp_sarthe")
-    assert formatted_body.index("co_brest") < formatted_body.index("dp_sarthe")
-
-
-def test_keys_other_than_results_are_ignored(notifier):
-    body, _ = notifier.format_message({**RESULTS, "run_url": "https://github.com/…"})
-
-    assert "run_url" not in body
+def dataset(label, regulations, measures, restrictions=None, retained=None) -> dict:
+    return {
+        "label": label,
+        "regulations": regulations,
+        "measures": measures,
+        "restrictions": restrictions,
+        "retained": retained,
+    }
 
 
-def test_unreadable_result_counts_as_a_failure(notifier):
-    body, _ = notifier.format_message({"result_co_rennes": "not json"})
+def lines(results: dict, run_url: str | None = None) -> list[str]:
+    """The message without its two header lines (title and generation time)."""
+    body, _ = Notifier().format_message(results, run_url)
+    return body.split("\n")[2:]
 
-    assert "❌ co_rennes : Erreur lors de l'import" in body
+
+def test_a_night_reads_one_line_per_organization_and_one_per_dataset_when_several():
+    assert lines(
+        {
+            "result_co_brest": result(
+                created=3,
+                updated=2,
+                deleted=0,
+                datasets=[dataset("permanent", 1515, 3085, 6982, 6926)],
+                # Refused every night, known: not news.
+                rejected=2,
+                refused=2,
+                left_out={"new": {}, "known": 4, "resolved": 0},
+            ),
+            "result_dp_aveyron": result(
+                created=1,
+                deleted=2,
+                updated=1,
+                closed=3,
+                datasets=[
+                    dataset("limitation_vitesse", 190, 303, 5814, 5296),
+                    dataset("restrictions_gabarits", 71, 98),
+                ],
+            ),
+            "result_co_issy-les-moulineaux": result(integrated={"regulations": 9, "measures": 9}),
+        },
+        run_url="https://github.com/o/r/actions/runs/1",
+    ) == [
+        "",
+        "Production",
+        "✅ co_brest — 1515 arrêtés, 3085 mesures, 99,2 % du jeu retenu (+3, maj 2)",
+        "✅ co_issy-les-moulineaux — 9 arrêtés, 9 mesures",
+        "✅ dp_aveyron (+1, -2, maj 1, clos 3)",
+        "    limitation_vitesse : 190 arrêtés, 303 mesures, 91,1 % du jeu retenu",
+        "    restrictions_gabarits : 71 arrêtés, 98 mesures",
+        "",
+        "Rapport détaillé : https://github.com/o/r/actions/runs/1",
+    ]
 
 
-def test_empty_report_is_flagged_as_an_anomaly(notifier):
-    body, formatted_body = notifier.format_message({})
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"held": {"delete": 3, "update": 885}, "held_caps": {"update": 20}},
+        {"errors": 3, "error_causes": {"HTTP 500": 3}},
+        # About one regulation: not the key.
+        {"errors": 1, "error_causes": {"HTTP 403": 1}},
+        {"total_shift": {"dialog": [1534, 2342], "produced": [774, 808]}},
+        {"source_alerts": ["texte libre non lu : 120 fois"]},
+        {"left_out": {"new": {"rejected_update": 1}}},
+        {"left_out": {"new": {"rejected_removal": 2}}},
+        {"left_out": {"new": {"partial_update": 1}}},
+    ],
+)
+def test_a_doubt_on_the_integration_turns_the_line_orange_without_detail(fields):
+    volume = {"integrated": {"regulations": 9, "measures": 9}}
+    assert lines({"result_co_paris": result(**volume, **fields)})[2:] == [
+        "✅🟠 co_paris — 9 arrêtés, 9 mesures"
+    ]
 
-    assert "Aucun résultat d'intégration reçu." in body
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"left_out": {"new": {"rejected": 5, "partial": 1, "refused": 2}, "known": 3}},
+        {"left_out_reference": True, "left_out": {"new": {}, "known": 64}},
+    ],
+)
+def test_a_regulation_not_wholly_in_dialog_is_expected_and_stays_green(fields):
+    volume = {"integrated": {"regulations": 9, "measures": 9}}
+    assert lines({"result_co_paris": result(**volume, **fields)})[2:] == [
+        "✅ co_paris — 9 arrêtés, 9 mesures"
+    ]
+
+
+def test_the_run_summary_says_what_is_held_and_what_is_new():
+    held = {"held": {"delete": 3, "update": 885}, "held_caps": {"update": 20}}
+    assert Notifier.review_lines({**held, "integrated": {"regulations": 888}}) == [
+        "885 mises à jour sur 888 arrêtés retenues (plafond 20) ; 3 suppressions attendent derrière"
+    ]
+    # Held behind an outage, no cap reached.
+    assert Notifier.review_lines({"held": {"close": 2, "create": 1}}) == [
+        "1 créations, 2 clôtures en attente"
+    ]
+    assert Notifier.news_lines({"left_out_reference": True, "left_out": {"known": 64}}) == [
+        "première comparaison : 64 arrêtés pas entièrement dans DiaLog pris comme référence"
+    ]
+    assert Notifier.news_lines(
+        {"left_out": {"new": {"rejected": 5, "partial": 1, "refused": 2}}}
+    ) == [
+        "5 arrêtés refusés par DiaLog pour la première fois",
+        "1 arrêté intégré sans certaines de ses emprises pour la première fois",
+        "2 arrêtés écartés par la pipeline pour la première fois",
+    ]
+
+
+def test_a_source_down_turns_the_line_red_with_its_reason_and_a_paused_one_says_nothing():
+    assert lines(
+        {
+            "result_dp_aveyron": result(
+                success=False,
+                datasets=[dataset("limitation_vitesse", 12, 12), dataset("gabarits", 71, 98)],
+                frozen_sources={
+                    "limitation_vitesse": "volume",
+                    "restrictions_gabarits": "failed",
+                    "archives": "paused",
+                },
+                volume_drops={"limitation_vitesse": [190, 12]},
+            )
+        }
+    )[2:] == [
+        "❌ dp_aveyron",
+        "    limitation_vitesse : 12 arrêtés, 12 mesures",
+        "    gabarits : 71 arrêtés, 98 mesures",
+        "    source limitation_vitesse effondrée (190 → 12 arrêtés) : rien n'y est clos ni"
+        " supprimé (à relâcher avec force_deletions si c'est voulu)",
+        "    source restrictions_gabarits en échec : rien n'y est touché",
+    ]
+
+
+def test_a_refused_key_turns_the_line_red():
+    assert lines(
+        {
+            "result_co_brest": result(
+                success=False,
+                integrated={"regulations": 9, "measures": 9},
+                errors=3,
+                error_causes={"HTTP 401": 3},
+            )
+        }
+    )[2:] == [
+        "❌ co_brest — 9 arrêtés, 9 mesures",
+        "    clé DiaLog refusée (HTTP 401 : 3) : rien ne peut s'écrire",
+    ]
+
+
+def test_the_doubts_on_what_dialog_had_taken_say_what_it_means():
+    assert Notifier.review_lines(
+        {"left_out": {"new": {"rejected_update": 1, "rejected_removal": 2, "partial_update": 2}}}
+    ) == [
+        "1 mise à jour refusée par DiaLog : l'ancienne version reste",
+        "2 clôtures ou suppressions refusées par DiaLog : ces arrêtés restent en vigueur",
+        "2 arrêtés déjà dans DiaLog réécrits sans certaines de leurs emprises",
+    ]
+
+
+def test_a_run_without_a_readable_result_is_red():
+    assert lines({"result_co_rennes": "not json"})[2:] == [
+        "❌ co_rennes — aucun résultat",
+        "    intégration en échec, voir le rapport détaillé",
+    ]
+
+
+def test_an_empty_report_is_an_anomaly():
+    body, formatted_body = Notifier().format_message({})
+
+    assert "❌ Aucun résultat d'intégration reçu." in body
     assert "Aucun résultat d'intégration reçu." in formatted_body
 
 
-def test_html_is_escaped(notifier):
-    _, formatted_body = notifier.format_message({"result_<script>": '{"success":true}'})
-
-    assert "<script>" not in formatted_body
-    assert "&lt;script&gt;" in formatted_body
-
-
-# --- Synchronization counters ------------------------------------------------------
-
-SYNCHRONIZED = {
-    "result_co_paris": (
-        '{"success":true,"created":12,"updated":3,"deleted":1,'
-        '"held":{"delete":60},"source":{"arrêtés du périmètre":5297,"mesures":11230}}'
-    )
-}
-
-
-def test_a_result_without_counters_reads_exactly_as_before(notifier):
-    body, formatted_body = notifier.format_message(RESULTS)
-
-    assert "✅ co_brest : Importé avec succès" in body
-    assert " - " not in body
-    assert "<ul>" in formatted_body and "<li><ul>" not in formatted_body
-
-
-def test_the_counters_are_shown_per_organization(notifier):
-    body, formatted_body = notifier.format_message(SYNCHRONIZED)
-
-    assert "✅ co_paris : Importé avec succès - 12 créés, 3 mis à jour, 1 supprimé" in body
-    assert "12 créés, 3 mis à jour, 1 supprimé" in formatted_body
-
-
-def test_a_run_that_changed_nothing_says_so(notifier):
-    body, _ = notifier.format_message(
-        {"result_co_brest": '{"success":true,"created":0,"updated":0,"deleted":0}'}
-    )
-
-    assert "aucun changement" in body
-
-
-def test_a_held_batch_is_reported_for_review(notifier):
-    body, formatted_body = notifier.format_message(SYNCHRONIZED)
-
-    assert "⚠️ lot retenu : 60 suppressions - à revoir manuellement" in body
-    assert "60 suppressions" in formatted_body
-
-
-def test_source_volumes_are_reported_when_given(notifier):
-    body, _ = notifier.format_message(SYNCHRONIZED)
-
-    assert "Volumétries source : arrêtés du périmètre : 5297, mesures : 11230" in body
-
-
-def test_an_alert_raised_by_a_source_is_flagged(notifier):
-    alert = "texte libre présent à de très nombreuses reprises ; à prendre en compte dans le code"
-    body, _ = notifier.format_message(
-        {"result_co_paris": '{"success":true,"source_alerts":["' + alert + '"]}'}
-    )
-
-    assert f"⚠️ {alert}" in body
-
-
-def test_an_outage_is_flagged_from_the_first_error_with_its_causes(notifier):
-    body, formatted_body = notifier.format_message(
+def test_production_comes_first_in_a_stable_order_and_stagings_below():
+    body, formatted_body = Notifier().format_message(
         {
-            "result_co_rennes": (
-                '{"success":true,"created":5,"updated":0,"deleted":0,"errors":3,'
-                '"error_causes":{"HTTP 500":2,"sans réponse":1}}'
-            )
-        }
-    )
-
-    assert "5 créés, 0 mis à jour, 0 supprimé\n" in body
-    assert "⚠️ Attention : 3 erreurs lors des écritures (HTTP 500 : 2, sans réponse : 1)" in body
-    assert "⚠️ Attention : 3 erreurs" in formatted_body
-
-
-def test_errors_are_not_hidden_behind_no_change(notifier):
-    body, _ = notifier.format_message(
-        {
-            "result_co_brest": (
-                '{"success":true,"created":0,"updated":0,"deleted":0,"errors":1,'
-                '"error_causes":{"HTTP 500":1},"rejected":2,"refused":3}'
-            )
-        }
-    )
-
-    assert "✅ co_brest : Importé avec succès - aucun changement" in body
-    assert "⚠️ Attention : 1 erreur lors des écritures (HTTP 500 : 1)" in body
-    assert "    2 refusés par DiaLog, 3 écartés par la pipeline\n" in body + "\n"
-
-
-def test_refusals_are_neutral_below_the_threshold_and_flagged_beyond(notifier):
-    body, _ = notifier.format_message(
-        {
-            "result_dp_sarthe": '{"success":true,"rejected":1}',
-            "result_co_lyon": '{"success":true,"rejected":40,"rejected_alert":true}',
-        }
-    )
-
-    assert "    1 refusé par DiaLog\n" in body + "\n"
-    assert "    ⚠️ 40 refusés par DiaLog (au-delà du seuil habituel)\n" in body
-
-
-def test_a_shift_of_the_total_in_dialog_is_flagged(notifier):
-    body, _ = notifier.format_message(
-        {
-            "result_co_nantes": (
-                '{"success":true,"created":808,"updated":0,"deleted":0,'
-                '"total_shift":{"dialog":[1534,2342],"produced":[774,808]}}'
-            )
-        }
-    )
-
-    assert (
-        "⚠️ changement important du nombre total d'arrêtés de l'organisation dans DiaLog : "
-        "1534 → 2342 (produits par la pipeline : 774 → 808)"
-    ) in body
-
-
-def test_the_corpus_size_is_shown_under_the_organization(notifier):
-    body, formatted_body = notifier.format_message(
-        {
-            "result_co_lyon": (
-                '{"success":true,"created":4,"updated":0,"deleted":0,'
-                '"integrated":{"rows":374,"regulations":197,"measures":197}}'
-            )
-        }
-    )
-
-    # Raw row counts mean something different in every organization: not shown.
-    assert "197 arrêtés, 197 mesures" in body
-    assert "374" not in body
-    assert "197 arrêtés, 197 mesures" in formatted_body
-
-
-def test_the_corpus_size_without_a_row_count(notifier):
-    body, _ = notifier.format_message(
-        {
-            "result_co_brest": (
-                '{"success":true,"created":0,"updated":0,"deleted":0,'
-                '"integrated":{"regulations":1577,"measures":3085}}'
-            )
-        }
-    )
-
-    assert "1577 arrêtés, 3085 mesures" in body
-
-
-def test_each_dataset_has_its_own_line_with_the_share_retained(notifier):
-    body, _ = notifier.format_message(
-        {
-            "result_dp_sarthe": (
-                '{"success":true,"created":0,"updated":0,"deleted":0,'
-                '"integrated":{"regulations":877,"measures":877,"rows":878},'
-                '"datasets":['
-                '{"label":"permanent","sources":["limitations_vitesse","restrictions_gabarits"],'
-                '"regulations":867,"measures":867,"restrictions":868,"retained":867},'
-                '{"label":"temporaire","sources":["chantiers_routiers"],'
-                '"regulations":10,"measures":10,"restrictions":12,"retained":10}]}'
-            )
-        }
-    )
-
-    assert "permanent : 867 arrêtés, 867 mesures, 99,9 % du jeu retenu" in body
-    assert "temporaire : 10 arrêtés, 10 mesures, 83,3 % du jeu retenu" in body
-    # The organization's total gives way to its datasets.
-    assert "877 arrêtés" not in body
-
-
-def test_a_dataset_without_a_count_has_no_rate(notifier):
-    body, _ = notifier.format_message(
-        {
-            "result_co_paris": (
-                '{"success":true,"datasets":[{"label":"eudonet","sources":["eudonet"],'
-                '"regulations":32,"measures":51,"restrictions":null,"retained":51}]}'
-            )
-        }
-    )
-
-    assert "eudonet : 32 arrêtés, 51 mesures\n" in body + "\n"
-    assert "%" not in body
-
-
-STAGING = "dialog-staging-pr2096.osc-fr1.scalingo.io"
-
-
-def test_production_comes_first_and_stagings_below(notifier):
-    body, formatted_body = notifier.format_message(
-        {
-            "result_co_lyon": f'{{"success":true,"target":"{STAGING}"}}',
-            "result_co_brest": '{"success":true,"target":"dialog.beta.gouv.fr"}',
-            "result_dp_sarthe": '{"success":true}',
-            "result_co_rennes": f'{{"success":false,"target":"{STAGING}"}}',
+            "result_co_lyon": result(target=STAGING),
+            "result_dp_sarthe": result(),
+            "result_co_brest": result(target="dialog.beta.gouv.fr"),
+            "other": "ignored",
         }
     )
 
     assert body.index("Production") < body.index("co_brest") < body.index("dp_sarthe")
-    assert body.index("dp_sarthe") < body.index(f"Staging — {STAGING}")
-    assert body.index("Staging") < body.index("co_lyon") < body.index("co_rennes")
-    # A single staging host is named once, in the heading.
-    assert "co_lyon [" not in body
-    assert "<strong>Production</strong>" in formatted_body
-    assert formatted_body.index("Production") < formatted_body.index("Staging")
+    assert body.index("dp_sarthe") < body.index(f"Staging — {STAGING}") < body.index("co_lyon")
+    assert "other" not in body
+    assert formatted_body.index("co_brest") < formatted_body.index("co_lyon")
 
 
-def test_several_staging_hosts_are_named_per_organization(notifier):
-    body, _ = notifier.format_message(
+def test_several_staging_hosts_are_named_per_organization():
+    body, _ = Notifier().format_message(
         {
-            "result_co_lyon": '{"success":true,"target":"staging-a.example.org"}',
-            "result_co_rennes": '{"success":true,"target":"staging-b.example.org"}',
+            "result_co_lyon": result(target="staging-a.example.org"),
+            "result_co_rennes": result(target="staging-b.example.org"),
         }
     )
 
     assert "Production" not in body
-    assert "Staging — staging-a.example.org, staging-b.example.org" in body
     assert "co_lyon [staging-a.example.org]" in body
-    assert "co_rennes [staging-b.example.org]" in body
 
 
-def test_closures_are_counted_and_pipeline_refusals_have_their_own_line(notifier):
-    body, _ = notifier.format_message(
-        {
-            "result_co_lyon": (
-                '{"success":true,"created":0,"updated":0,"deleted":0,"closed":2,"refused":3}'
-            )
-        }
+def test_the_html_is_escaped_and_links_the_run():
+    _, formatted_body = Notifier().format_message(
+        {"result_<script>": result(created=1)}, "https://h/runs/1"
     )
 
-    assert "0 créé, 0 mis à jour, 0 supprimé, 2 clos\n" in body
-    assert "    3 écartés par la pipeline" in body
-
-
-def test_a_closing_organization_that_changed_nothing_says_so(notifier):
-    body, _ = notifier.format_message(
-        {"result_co_lyon": '{"success":true,"created":0,"updated":0,"deleted":0,"closed":0}'}
-    )
-
-    assert "aucun changement" in body
-
-
-# --- Target ------------------------------------------------------------------------
-
-
-def test_a_run_against_production_is_not_flagged(notifier):
-    body, _ = notifier.format_message(
-        {"result_co_brest": '{"success":true,"target":"dialog.beta.gouv.fr"}'}
-    )
-
-    assert "✅ co_brest : Importé avec succès" in body
-    assert "[" not in body
-
-
-def test_a_run_against_another_host_is_filed_under_its_staging(notifier):
-    body, formatted_body = notifier.format_message(
-        {"result_co_paris": '{"success":true,"target":"dialog-staging-pr2096.osc-fr1.scalingo.io"}'}
-    )
-
-    assert (
-        "Staging — dialog-staging-pr2096.osc-fr1.scalingo.io\n✅ co_paris : Importé avec succès"
-        in body
-    )
-    assert "Production" not in body
-    assert "<strong>Staging — dialog-staging-pr2096.osc-fr1.scalingo.io</strong>" in formatted_body
-
-
-def test_a_frozen_source_is_named_with_its_reason():
-    lines = Notifier.format_alerts(
-        {
-            "success": False,
-            "frozen_sources": {"limitation_vitesse": "volume", "restrictions_gabarits": "failed"},
-            "volume_drops": {"limitation_vitesse": [420, 12]},
-        }
-    )
-
-    assert lines == [
-        "⚠️ source gelée, rien n'y est clos ni supprimé : "
-        "limitation_vitesse (volume 420 → 12), restrictions_gabarits (en échec)"
-    ]
+    assert "<script>" not in formatted_body
+    assert "<strong>&lt;script&gt;</strong> (+1)" in formatted_body
+    assert '<a href="https://h/runs/1">Rapport détaillé</a>' in formatted_body

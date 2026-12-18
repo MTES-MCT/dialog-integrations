@@ -1,10 +1,13 @@
 """The API wrapper turns each call into a boolean, whatever the client does."""
 
+import json
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from loguru import logger
 
+from api.dia_log_client import Client
 from api.dia_log_client.errors import UnexpectedStatus
 from api.dia_log_client.models import PostApiRegulationsAddBody
 from dialog import calls as api_module
@@ -28,15 +31,15 @@ def api():
 
 
 def test_add_is_true_only_on_201(api, monkeypatch):
-    monkeypatch.setattr(api_module, "add_regulation", lambda client, body: response(201))
+    monkeypatch.setattr(api_module, "add_regulation", lambda client, body, **_: response(201))
     assert api.add(regulation()) is True
 
-    monkeypatch.setattr(api_module, "add_regulation", lambda client, body: response(400))
+    monkeypatch.setattr(api_module, "add_regulation", lambda client, body, **_: response(400))
     assert api.add(regulation()) is False
 
 
 def test_a_raising_call_is_false_not_an_exception(api, monkeypatch):
-    def boom(client, body):
+    def boom(client, body, **_):
         raise RuntimeError("network")
 
     monkeypatch.setattr(api_module, "add_regulation", boom)
@@ -45,7 +48,7 @@ def test_a_raising_call_is_false_not_an_exception(api, monkeypatch):
 
 def test_a_5xx_answer_is_checked_with_a_get(api, monkeypatch):
     # The router answers 504 after 60 s while the back end commits.
-    monkeypatch.setattr(api_module, "add_regulation", lambda client, body: response(504))
+    monkeypatch.setattr(api_module, "add_regulation", lambda client, body, **_: response(504))
     monkeypatch.setattr(api, "get", lambda identifier: {"identifier": identifier})
     assert api.add(regulation()) is True
 
@@ -54,7 +57,7 @@ def test_a_5xx_answer_is_checked_with_a_get(api, monkeypatch):
 
 
 def test_a_4xx_answer_is_a_refusal_without_a_get(api, monkeypatch):
-    monkeypatch.setattr(api_module, "add_regulation", lambda client, body: response(400))
+    monkeypatch.setattr(api_module, "add_regulation", lambda client, body, **_: response(400))
 
     def forbidden(identifier):
         raise AssertionError("a refusal must not be second-guessed")
@@ -106,11 +109,11 @@ def test_every_failed_write_is_remembered_and_a_refusal_logs_the_api_answer(api,
     def bad_gateway(identifier, client):
         raise UnexpectedStatus(502, b"<html>Bad gateway</html>")
 
-    def timeout(client, body):
+    def timeout(client, body, **_):
         raise TimeoutError("read timeout")
 
     monkeypatch.setattr(
-        api_module, "add_regulation", lambda client, body: response(422, VIOLATIONS)
+        api_module, "add_regulation", lambda client, body, **_: response(422, VIOLATIONS)
     )
     monkeypatch.setattr(api_module, "delete_regulation", bad_gateway)
     monkeypatch.setattr(api_module, "update_regulation", timeout)
@@ -128,7 +131,7 @@ def test_every_failed_write_is_remembered_and_a_refusal_logs_the_api_answer(api,
         "X-2": WriteFailure(502),
         "X-3": WriteFailure(None),
     }
-    assert ("WARNING", f"Failed to create: X-1 - got status 422 - {VIOLATIONS.decode()}") in logged
+    assert ("INFO", f"Failed to create: X-1 - got status 422 - {VIOLATIONS.decode()}") in logged
 
 
 def test_failures_split_into_refusals_and_outages_by_cause():
@@ -139,9 +142,9 @@ def test_failures_split_into_refusals_and_outages_by_cause():
         "d": WriteFailure(None),
     }
 
-    rejections, outages = split_failures(["a", "b", "c", "d", "unrecorded"], failures)
+    rejected, outages = split_failures(["a", "b", "c", "d", "unrecorded"], failures)
 
-    assert rejections == 2
+    assert rejected == ["a", "b"]
     assert outages == {"HTTP 500": 1, "sans réponse": 1, "autre": 1}
 
 
@@ -170,3 +173,54 @@ def test_public_identifiers_raise_on_an_unreadable_page(api, monkeypatch):
     monkeypatch.setattr(api_module, "get_public_regulations", lambda **kwargs: response(504))
     with pytest.raises(Exception, match="public export of 75104, page 1"):
         api.public_identifiers("75104")
+
+
+def test_writes_over_http_ask_for_partial_acceptance_and_survive_null_fields():
+    nulls = {"measureIndex": 0, "locationIndex": 1, "errors": None, "location": None}
+    answers = {
+        ("POST", "X-1"): (201, {"uuid": "u", "rejectedLocations": [nulls | {"createdAt": None}]}),
+        ("PUT", "X-1"): (200, {"rejectedLocations": [nulls]}),
+        ("POST", "X-2"): (422, {"violations": None, "rejectedLocations": [nulls]}),
+        ("PUT", "X-3"): (422, {"violations": None, "rejectedLocations": [nulls]}),
+        ("POST", "Z-1"): (201, {"uuid": "u"}),
+    }
+    flags: dict[tuple[str, str], str | None] = {}
+
+    def dialog(request: httpx.Request) -> httpx.Response:
+        key = (request.method, json.loads(request.content)["identifier"])
+        flags[key] = request.url.params.get("acceptWithErrors")
+        status, body = answers[key]
+        return httpx.Response(status, json=body)
+
+    api = DialogApi(
+        Client(
+            base_url="https://dialog.test", httpx_args={"transport": httpx.MockTransport(dialog)}
+        )
+    )
+    assert api.add(regulation("X-1")) is True
+    assert api.update(regulation("X-1")) is True
+    assert api.add(regulation("X-2")) is False
+    assert api.update(regulation("X-3")) is False
+    assert api.add(regulation("Z-1"), accept_with_errors=False) is True
+
+    assert api.rejected_locations == {"X-1": [nulls]}
+    assert api.write_failures == {"X-2": WriteFailure(422), "X-3": WriteFailure(422)}
+    assert flags == {
+        ("POST", "X-1"): "true",
+        ("PUT", "X-1"): "true",
+        ("POST", "X-2"): "true",
+        ("PUT", "X-3"): "true",
+        ("POST", "Z-1"): None,
+    }
+
+
+def test_a_regulation_found_after_a_lost_answer_reads_its_rejections_back(api, monkeypatch):
+    monkeypatch.setattr(api_module, "add_regulation", lambda client, body, **_: response(504))
+    monkeypatch.setattr(api, "get", lambda identifier: {"identifier": identifier})
+    monkeypatch.setattr(
+        api_module,
+        "get_rejected_locations",
+        lambda identifier, client: response(200, b'{"rejectedLocations": [{"locationIndex": 0}]}'),
+    )
+    assert api.add(regulation("X-1")) is True
+    assert api.rejected_locations["X-1"] == [{"locationIndex": 0}]

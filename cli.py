@@ -122,12 +122,11 @@ def integrate(
     elif dry_run:
         typer.echo(outcome.report)
 
-    # Outages and a few refusals do not fail the run; a failed source or refusals past the
-    # alert threshold turn this organization's job red, whatever the others did.
-    if outcome.failed_sources or outcome.rejections_alarming:
+    # Outages and refusals never turn the job red: retried tomorrow, or refused every night.
+    if outcome.failed_sources or outcome.credentials_refused:
         logger.error(
             f"{organization.name}: failed sources {outcome.failed_sources}, "
-            f"refusals {outcome.rejections}"
+            f"key refused {outcome.credentials_refused}"
         )
         raise typer.Exit(code=1)
 
@@ -175,6 +174,9 @@ def notify(
         str | None,
         typer.Option(help="Comma-separated organizations that ran; a missing result is a failure"),
     ] = None,
+    run_url: Annotated[
+        str | None, typer.Option(help="The CI run page, linked at the end of the message")
+    ] = None,
     dry_run: Annotated[bool, typer.Option(help="Render the message without posting it")] = False,
 ):
     """Notify Tchap with integration results."""
@@ -187,7 +189,7 @@ def notify(
         results_data |= read_results(Path(results_dir), comma_list(expected) if expected else [])
 
     logger.info(f"Processing integration results: {results_data}")
-    body, formatted_body = Notifier().format_message(results_data)
+    body, formatted_body = Notifier().format_message(results_data, run_url)
     if dry_run:
         typer.echo(body)
         typer.echo("\n--- formatted_body (HTML) ---\n")

@@ -19,6 +19,11 @@ OUTAGE_4XX = frozenset(
 UNRECORDED_CAUSE = "autre"
 
 
+# Not 403, which the API also answers about one regulation ("ne peut pas être supprimé").
+KEY_REFUSED_STATUSES = frozenset({HTTPStatus.UNAUTHORIZED})
+KEY_REFUSED_CAUSES = frozenset(f"HTTP {status.value}" for status in KEY_REFUSED_STATUSES)
+
+
 @dataclass(frozen=True)
 class WriteFailure:
     """Why a write failed. `status` is None when the call got no answer."""
@@ -38,19 +43,19 @@ class WriteFailure:
 
 def split_failures(
     identifiers: Iterable[str], failures: Mapping[str, WriteFailure]
-) -> tuple[int, dict[str, int]]:
-    """Regulations that were not written: (rejections, outages by cause).
+) -> tuple[list[str], dict[str, int]]:
+    """Regulations that were not written: (those DiaLog refused, outages by cause).
 
     A refusal's motive is only in the log, which keeps the API's whole answer.
     """
-    rejections = 0
+    rejected: list[str] = []
     outages: Counter[str] = Counter()
     for identifier in identifiers:
         failure = failures.get(identifier)
         if failure is None:
             outages[UNRECORDED_CAUSE] += 1
         elif failure.is_rejection:
-            rejections += 1
+            rejected.append(identifier)
         else:
             outages[failure.cause] += 1
-    return rejections, dict(outages.most_common())
+    return rejected, dict(outages.most_common())
