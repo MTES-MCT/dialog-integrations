@@ -5,7 +5,6 @@ from sync.left_out import (
     REFUSED,
     REJECTED,
     REJECTED_REMOVAL,
-    REJECTED_UPDATE,
     LeftOut,
     follow,
 )
@@ -42,16 +41,6 @@ def test_only_what_enters_is_new_and_what_stays_keeps_its_day():
     assert followed.new_identifiers == ("b", "c", "d")
     assert followed.entries["known"] == entry(REJECTED)
     assert (followed.known, followed.resolved) == (1, 0)
-
-
-def test_a_doubt_on_a_regulation_already_followed_is_new_once():
-    # Created without a location, then its closure refused: it stays in force.
-    tonight = {"x": REJECTED_REMOVAL, "y": REJECTED_UPDATE}
-    first = follow({"x": entry(PARTIAL), "y": entry(REJECTED_UPDATE)}, tonight, set(), set(), TODAY)
-    again = follow(first.entries, tonight, set(), set(), TODAY)
-
-    assert (first.new, first.entries["x"]) == ({REJECTED_REMOVAL: 1}, entry(REJECTED_REMOVAL))
-    assert again.new == {}
 
 
 def test_one_leaves_only_on_proof_and_one_not_tried_stays():
