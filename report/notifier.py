@@ -13,6 +13,7 @@ import json
 from datetime import datetime
 
 from dialog.failures import CREDENTIAL_CAUSES
+from sync import left_out as reasons
 
 # Runs against any other host (a staging) are filed under their own section.
 PRODUCTION_HOST = "dialog.beta.gouv.fr"
@@ -225,9 +226,9 @@ class Notifier:
         new = left_out.get("new") if isinstance(left_out, dict) else None
         if isinstance(new, dict):
             for kind, phrase in (
-                ("rejected", "refusé{s} par DiaLog"),
-                ("partial", "intégré{s} sans certaines de {their} emprises"),
-                ("refused", "écarté{s} par la pipeline"),
+                (reasons.REJECTED, "refusé{s} par DiaLog"),
+                (reasons.PARTIAL, "intégré{s} sans certaines de {their} emprises"),
+                (reasons.REFUSED, "écarté{s} par la pipeline"),
             ):
                 if n := cls._count(new.get(kind)):
                     agreed = phrase.format(
@@ -288,16 +289,16 @@ class Notifier:
         if isinstance(new, dict):
             for kind, phrase in (
                 (
-                    "rejected_update",
+                    reasons.REJECTED_UPDATE,
                     "{n} mise{s} à jour refusée{s} par DiaLog : l'ancienne version reste",
                 ),
                 (
-                    "rejected_removal",
+                    reasons.REJECTED_REMOVAL,
                     "{n} clôture{s} ou suppression{s} refusée{s} par DiaLog : "
                     "{these} arrêté{s} reste{nt} en vigueur",
                 ),
                 (
-                    "partial_update",
+                    reasons.PARTIAL_UPDATE,
                     "{n} arrêté{s} déjà dans DiaLog réécrit{s} sans certaines de {their} emprises",
                 ),
             ):

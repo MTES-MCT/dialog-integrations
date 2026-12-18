@@ -24,8 +24,8 @@ DOUBTS = (REJECTED_UPDATE, REJECTED_REMOVAL, PARTIAL_UPDATE)
 
 @dataclass(frozen=True)
 class LeftOut:
-    # Identifier → the day it entered the set, kept for tomorrow.
-    since: dict[str, str]
+    # Identifier → {"since": the day it entered the set, "why": tonight's reason}, for tomorrow.
+    entries: dict[str, dict[str, str]]
     new: dict[str, int] = field(default_factory=dict)
     new_identifiers: tuple[str, ...] = ()
     known: int = 0
@@ -35,7 +35,7 @@ class LeftOut:
 
 
 def follow(
-    previous: Mapping[str, str] | None,
+    previous: Mapping[str, Mapping[str, str]] | None,
     tonight: Mapping[str, str],
     written_whole: Collection[str],
     still_pending: Collection[str],
@@ -43,26 +43,37 @@ def follow(
 ) -> LeftOut:
     """Compare tonight's left out (identifier → why) with the previous night's.
 
+    An expected reason is new when the regulation enters the set; a doubt, when the
+    regulation did not have it the night before, even on a reference night: DiaLog going
+    back on what it had taken is never expected.
+
     A regulation leaves the set only on proof: written whole tonight, or gone from a source
     that was read. One not tried tonight (a held batch, a frozen source, a regulation sent
     once and unchanged since) is in `still_pending` and stays, or it would come back as new.
     """
-    if previous is None:
-        return LeftOut(since=dict.fromkeys(tonight, today), known=len(tonight), reference=True)
-    since = {identifier: previous.get(identifier, today) for identifier in tonight}
-    carried = {
-        identifier: day
-        for identifier, day in previous.items()
-        if identifier not in tonight
-        and identifier not in written_whole
-        and identifier in still_pending
+    before = previous or {}
+    entries = {
+        i: {"since": before.get(i, {}).get("since", today), "why": why}
+        for i, why in tonight.items()
     }
-    new_identifiers = tuple(sorted(i for i in tonight if i not in previous))
-    resolved = len(previous) - len(carried) - sum(1 for i in tonight if i in previous)
+    carried = {
+        i: dict(entry)
+        for i, entry in before.items()
+        if i not in tonight and i not in written_whole and i in still_pending
+    }
+
+    def is_new(identifier: str, why: str) -> bool:
+        if why in DOUBTS:
+            return before.get(identifier, {}).get("why") != why
+        return previous is not None and identifier not in before
+
+    new_identifiers = tuple(sorted(i for i, why in tonight.items() if is_new(i, why)))
+    resolved = sum(1 for i in before if i not in tonight and i not in carried)
     return LeftOut(
-        since=since | carried,
+        entries=entries | carried,
         new=dict(Counter(tonight[i] for i in new_identifiers)),
         new_identifiers=new_identifiers,
-        known=len(since) + len(carried) - len(new_identifiers),
+        known=len(entries) + len(carried) - len(new_identifiers),
         resolved=resolved,
+        reference=previous is None,
     )

@@ -140,7 +140,7 @@ def save_totals(
         dialog_in_prefix=plan.remote_in_prefix + outcome.created - outcome.deleted,
         produced=len(production.regulations),
         sources=counts,
-        left_out=followed.since,
+        left_out=followed.entries,
     )
     outcome.total_shift = total_shift(previous_totals, current)
     if outcome.total_shift:

@@ -749,7 +749,9 @@ def test_a_refused_closure_is_a_doubt_the_night_it_appears_only(monkeypatch, tmp
     a, gone = f"{PREFIX}a", f"{PREFIX}gone"
     api = _RefusingUpdatesApi({gone: _read_of(gone)})
     integration = _closing_org(monkeypatch, tmp_path, [a], [a, gone], api)
-    TotalsStore("co_test", base_dir=tmp_path).save(Totals(2, 1, left_out={}))
+    # Already followed, created without a location: a refused closure is still a doubt.
+    partial = {gone: {"since": "2026-12-01", "why": "partial"}}
+    TotalsStore("co_test", base_dir=tmp_path).save(Totals(2, 1, left_out=partial))
 
     first = integration.integrate_regulations()
     tomorrow = integration.integrate_regulations()

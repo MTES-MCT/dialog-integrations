@@ -31,8 +31,8 @@ class Totals:
     dialog_in_prefix: int
     produced: int
     sources: dict[str, int] = field(default_factory=dict)
-    # Identifier → the day it entered; None when never recorded (first night).
-    left_out: dict[str, str] | None = None
+    # Regulations not wholly in DiaLog (`sync.left_out`); None when never recorded.
+    left_out: dict[str, dict[str, str]] | None = None
 
 
 class TotalsStore:
@@ -52,7 +52,7 @@ class TotalsStore:
                 produced=int(payload["produced"]),
                 sources={str(name): int(count) for name, count in sources.items()},
                 left_out=(
-                    {str(i): str(day) for i, day in left_out.items()}
+                    {str(i): _entry(value) for i, value in left_out.items()}
                     if isinstance(left_out, dict)
                     else None
                 ),
@@ -100,3 +100,10 @@ def volume_drops(previous: Totals | None, produced: dict[str, int]) -> dict[str,
         if today < share * before:
             drops[name] = [before, today]
     return drops
+
+
+def _entry(value) -> dict[str, str]:
+    """`{"since", "why"}`; a bare day, as an earlier run wrote it, has no reason."""
+    if isinstance(value, dict):
+        return {"since": str(value.get("since", "")), "why": str(value.get("why", ""))}
+    return {"since": str(value), "why": ""}
