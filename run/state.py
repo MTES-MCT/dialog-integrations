@@ -6,6 +6,7 @@ from datetime import datetime
 from loguru import logger
 
 from payloads.regulations import is_part_of
+from run.freeze import frozen_prefixes
 from run.sources import Production
 from run.writes import Written
 from sync import left_out
@@ -126,7 +127,8 @@ def save_totals(
             counts[name] = before
         else:
             counts.pop(name, None)
-    followed = follow_left_out(previous_totals, production, plan, written)
+    frozen = tuple(frozen_prefixes(outcome.frozen_sources, production.prefix_of))
+    followed = follow_left_out(previous_totals, production, plan, written, frozen)
     outcome.left_out_new = followed.new
     outcome.left_out_known = followed.known
     outcome.left_out_resolved = followed.resolved
@@ -153,17 +155,20 @@ def follow_left_out(
     production: Production,
     plan: ReconciliationPlan,
     written: Written,
+    frozen: tuple[str, ...] = (),
 ) -> left_out.LeftOut:
     tonight = dict.fromkeys(production.unbuilt, left_out.REFUSED) | written.left_out
-    whole = {*written.created, *written.updated, *written.closed_digests} - set(tonight)
+    whole = {*written.created, *written.updated, *written.closed_digests, *written.deleted}
+    whole -= set(tonight)
     previous = previous_totals.left_out if previous_totals else None
-    # Still to write: produced, frozen, unbuilt, or left the source but still in DiaLog.
+    # Still to write: produced, under a frozen source (read or not, in DiaLog or not),
+    # unbuilt, or left the source but still in DiaLog.
     removals = {*plan.deletions.identifiers, *(plan.closures.identifiers if plan.closures else ())}
     pending = {
         i
         for i in previous or ()
         if i in production.digests
-        or i in plan.frozen
+        or (frozen and i.startswith(frozen))
         or i in removals
         or is_part_of(i, production.unbuilt)
     }

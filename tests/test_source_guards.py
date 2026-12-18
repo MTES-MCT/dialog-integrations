@@ -311,3 +311,26 @@ def test_a_row_failing_a_rule_is_left_out_and_the_rest_of_its_regulation_goes(
     assert _api(integration).deleted == [f"{A}gone"]
     # Neither regulation is left out by the pipeline: one goes, the other is gone.
     assert (outcome.refused, outcome.errors) == (0, 0)
+
+
+def test_what_a_failed_source_left_out_stays_followed_and_a_deletion_settles(monkeypatch, tmp_path):
+    # B's creation is refused every night, A's deletion goes through tonight.
+    previous = {
+        f"{B}refused": {"since": "2026-12-01", "why": "rejected"},
+        f"{A}gone": {"since": "2026-12-01", "why": "partial"},
+    }
+    integration = _integration(
+        monkeypatch,
+        tmp_path,
+        [_source("a", A, [f"{A}kept"]), _source("b", B, error=RuntimeError("export cut"))],
+        REMOTE,
+    )
+    store = TotalsStore("co_test", target="test.invalid")
+    store.save(Totals(4, 3, sources={"a": 1, "b": 2}, left_out=previous))
+
+    outcome = integration.integrate_regulations()
+
+    assert _api(integration).deleted == [f"{A}gone"]
+    saved = store.load()
+    assert saved is not None and saved.left_out == {f"{B}refused": previous[f"{B}refused"]}
+    assert (outcome.left_out_known, outcome.left_out_resolved) == (1, 1)
