@@ -97,7 +97,7 @@ def _expected(outcome: IntegrationOutcome) -> list[str]:
     """What happens every night and stays out of Tchap: tonight's counts, the known ones."""
     parts = []
     if outcome.rejections:
-        parts.append(f"{outcome.rejections} refusés par DiaLog")
+        parts.append(f"{outcome.rejections} écritures refusées par DiaLog")
     if outcome.refused:
         parts.append(f"{outcome.refused} écartés par la pipeline")
     if outcome.rejected_locations:
@@ -105,9 +105,12 @@ def _expected(outcome: IntegrationOutcome) -> list[str]:
             f"{outcome.rejected_locations} emprises écartées par DiaLog dans "
             f"{outcome.regulations_with_rejected_locations} arrêtés écrits"
         )
+    tonight = f"Cette nuit : {', '.join(parts)}" if parts else "Cette nuit : rien d'écarté"
+    if not outcome.state_saved:
+        # Nothing compared tonight (`--identifiers`, every source frozen): no count to give.
+        return [tonight, ""]
     known = (
         f"Pas entièrement dans DiaLog : {outcome.left_out_known} connus, "
         f"{outcome.left_out_resolved} levés cette nuit"
     )
-    tonight = f"Cette nuit : {', '.join(parts)}" if parts else "Cette nuit : rien d'écarté"
     return [tonight, "", known, ""]

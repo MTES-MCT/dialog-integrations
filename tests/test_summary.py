@@ -87,13 +87,13 @@ def test_the_tchap_lines_are_repeated_on_the_run_page_with_what_is_expected():
     markdown = render_summary(
         "co_test",
         "h",
-        _outcome(error_causes={"HTTP 500": 1}, rejections=2, left_out_known=2),
+        _outcome(error_causes={"HTTP 500": 1}, rejections=2, left_out_known=2, state_saved=True),
         [],
     )
 
     assert (
         "✅🟠 2 arrêtés, 2 mesures, 66,7 % du jeu retenu\n\n"
         "- 1 écriture en panne (HTTP 500 : 1), à nouveau tenté demain\n\n"
-        "Cette nuit : 2 refusés par DiaLog\n\n"
+        "Cette nuit : 2 écritures refusées par DiaLog\n\n"
         "Pas entièrement dans DiaLog : 2 connus, 0 levés cette nuit\n"
     ) in markdown
