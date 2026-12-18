@@ -55,15 +55,14 @@ def test_a_doubt_on_a_regulation_already_followed_is_new_once():
 
 
 def test_one_leaves_only_on_proof_and_one_not_tried_stays():
-    previous = {i: entry(REJECTED) for i in ("written", "gone", "held", "partial")}
+    previous = {i: entry(REJECTED) for i in ("written", "gone", "gone too", "held", "partial")}
     followed = follow(
         previous,
         {},
         written_whole={"written"},
-        # Still produced but not sent tonight: a held batch, a regulation unchanged since.
         still_pending={"held", "partial", "written"},
         today=TODAY,
     )
 
     assert set(followed.entries) == {"held", "partial"}
-    assert (followed.new, followed.known, followed.resolved) == ({}, 2, 2)
+    assert (followed.new, followed.known, followed.resolved) == ({}, 2, 3)

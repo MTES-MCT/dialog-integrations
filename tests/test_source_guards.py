@@ -314,10 +314,13 @@ def test_a_row_failing_a_rule_is_left_out_and_the_rest_of_its_regulation_goes(
 
 
 def test_what_a_failed_source_left_out_stays_followed_and_a_deletion_settles(monkeypatch, tmp_path):
-    # B's creation is refused every night, A's deletion goes through tonight.
+    # B's creation is refused every night, A's deletion goes through tonight, A's partial
+    # regulation is unchanged, and A's refused one has left a source that was read.
     previous = {
         f"{B}refused": {"since": "2026-12-01", "why": "rejected"},
         f"{A}gone": {"since": "2026-12-01", "why": "partial"},
+        f"{A}kept": {"since": "2026-12-01", "why": "partial"},
+        f"{A}vanished": {"since": "2026-12-01", "why": "rejected"},
     }
     integration = _integration(
         monkeypatch,
@@ -332,5 +335,6 @@ def test_what_a_failed_source_left_out_stays_followed_and_a_deletion_settles(mon
 
     assert _api(integration).deleted == [f"{A}gone"]
     saved = store.load()
-    assert saved is not None and saved.left_out == {f"{B}refused": previous[f"{B}refused"]}
-    assert (outcome.left_out_known, outcome.left_out_resolved) == (1, 1)
+    kept = {i: previous[i] for i in (f"{B}refused", f"{A}kept")}
+    assert saved is not None and saved.left_out == kept
+    assert (outcome.left_out_known, outcome.left_out_resolved) == (2, 2)

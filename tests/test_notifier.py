@@ -108,6 +108,13 @@ def test_the_run_summary_says_what_is_held_and_what_is_new():
     assert Notifier.review_lines({**held, "integrated": {"regulations": 888}}) == [
         "885 mises à jour sur 888 arrêtés retenues (plafond 20) ; 3 suppressions attendent derrière"
     ]
+    # Held behind an outage, no cap reached.
+    assert Notifier.review_lines({"held": {"close": 2, "create": 1}}) == [
+        "1 créations, 2 clôtures en attente"
+    ]
+    assert Notifier.news_lines({"left_out_reference": True, "left_out": {"known": 64}}) == [
+        "première comparaison : 64 arrêtés pas entièrement dans DiaLog pris comme référence"
+    ]
     assert Notifier.news_lines(
         {"left_out": {"new": {"rejected": 5, "partial": 1, "refused": 2}}}
     ) == [
@@ -159,11 +166,11 @@ def test_a_refused_key_turns_the_line_red():
 
 def test_the_doubts_on_what_dialog_had_taken_say_what_it_means():
     assert Notifier.review_lines(
-        {"left_out": {"new": {"rejected_update": 2, "rejected_removal": 1, "partial_update": 1}}}
+        {"left_out": {"new": {"rejected_update": 1, "rejected_removal": 2, "partial_update": 2}}}
     ) == [
-        "2 mises à jour refusées par DiaLog : l'ancienne version reste",
-        "1 clôture ou suppression refusée par DiaLog : cet arrêté reste en vigueur",
-        "1 arrêté déjà dans DiaLog réécrit sans certaines de ses emprises",
+        "1 mise à jour refusée par DiaLog : l'ancienne version reste",
+        "2 clôtures ou suppressions refusées par DiaLog : ces arrêtés restent en vigueur",
+        "2 arrêtés déjà dans DiaLog réécrits sans certaines de leurs emprises",
     ]
 
 
