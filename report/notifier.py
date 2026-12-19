@@ -201,8 +201,8 @@ class Notifier:
                     else ""
                 )
                 lines.append(
-                    f"source {name} effondrée{volume} : rien n'y est clos ni supprimé "
-                    "(à relâcher avec force_deletions si c'est voulu)"
+                    f"source {name} : changement majeur du nombre d'arrêtés{volume} : "
+                    "rien n'y est clos ni supprimé (à relâcher avec force_deletions si c'est voulu)"
                 )
         if not lines and not result.get("success"):
             lines.append("intégration en échec, voir le rapport détaillé")

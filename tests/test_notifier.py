@@ -142,8 +142,8 @@ def test_a_source_down_turns_the_line_red_with_its_reason_and_a_paused_one_says_
         "❌ dp_aveyron",
         "    limitation_vitesse : 12 arrêtés, 12 mesures",
         "    gabarits : 71 arrêtés, 98 mesures",
-        "    source limitation_vitesse effondrée (190 → 12 arrêtés) : rien n'y est clos ni"
-        " supprimé (à relâcher avec force_deletions si c'est voulu)",
+        "    source limitation_vitesse : changement majeur du nombre d'arrêtés (190 → 12 arrêtés) :"
+        " rien n'y est clos ni supprimé (à relâcher avec force_deletions si c'est voulu)",
         "    source restrictions_gabarits en échec : rien n'y est touché",
     ]
 
